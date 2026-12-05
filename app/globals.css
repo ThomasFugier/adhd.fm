@@ -53,7 +53,7 @@ button { color: inherit }
 .outline-button { background: transparent; border-color: var(--ink) }
 .outline-button:hover { background: var(--ink); color: var(--paper) }
 
-.masthead { border-bottom: 1px solid var(--ink) }
+.masthead { position: relative; z-index: 6; background: var(--paper); border-bottom: 1px solid var(--ink) }
 .masthead-inner { width: var(--page); margin-inline: auto; height: 68px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center }
 .wordmark { font-weight: 850; letter-spacing: -.057em; font-size: 1.52rem; line-height: 1; text-decoration: none; display: inline-flex; align-items: center; gap: 9px; justify-self: start; white-space: nowrap }
 .wordmark-icon { width: 36px; height: 36px; display: grid; place-items: center; background: var(--ink); color: var(--paper) }
@@ -120,6 +120,7 @@ progress::-moz-progress-bar { background: var(--accent) }
 .row-track img { width: 40px; height: 40px }
 .empty-caption { min-height: 90px; padding-block: 22px; color: var(--muted) }
 
+.page-fade { position: fixed; inset: 0 0 var(--player-height); z-index: 5; opacity: 0; background: #fff; pointer-events: none }
 .global-player { position: fixed; inset: auto 0 0; z-index: 10; background: var(--dark); color: var(--paper); border-top: 1px solid #4e4c43 }
 .player-inner { display: grid; grid-template-columns: minmax(0,1fr) minmax(210px,1fr) minmax(0,1fr); align-items: center; width: var(--page); min-height: calc(var(--player-height) - 1px); gap: 22px; margin-inline: auto }
 .player-meta { display: flex; min-width: 0; align-items: center; gap: 12px }
@@ -306,5 +307,6 @@ progress::-moz-progress-bar { background: var(--accent) }
   .show-strip p { font-size: .81rem }
 }
 @media (prefers-reduced-motion: reduce) {
+  .page-fade { display: none }
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important }
 }

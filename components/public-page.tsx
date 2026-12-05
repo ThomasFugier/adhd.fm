@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { MotionLink as Link } from './page-transition'
 import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'

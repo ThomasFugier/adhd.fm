@@ -47,6 +47,38 @@ test('recent-stream demo shuffles and plays locally without changing the radio p
   await expect(player.getByRole('progressbar', { name: 'Live playback progress' })).toBeVisible()
 })
 
+test('public navigation fades through white while the player stays in place', async ({ page }) => {
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (frames, options) {
+      if (this.classList.contains('page-fade')) {
+        this.setAttribute('data-fade-' + (typeof options === 'object' ? options.duration : options), 'true')
+      }
+      return animate.call(this, frames, options)
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Listen live' }).click()
+  await page.getByRole('link', { name: 'Press', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
+  const fade = page.locator('.page-fade')
+  await expect(fade).toHaveAttribute('data-fade-55', 'true')
+  await expect(fade).toHaveAttribute('data-fade-105', 'true')
+  await expect(fade).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+  await expect(fade).toHaveCSS('opacity', '0')
+  await expect(page.getByRole('region', { name: 'Global player' }).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await fade.evaluate(element => {
+    element.removeAttribute('data-fade-55')
+    element.removeAttribute('data-fade-105')
+  })
+  await page.getByRole('link', { name: 'Magazine', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Magazine.' })).toBeVisible()
+  await expect(page.locator('.page-fade[data-fade-55], .page-fade[data-fade-105]')).toHaveCount(0)
+})
+
 for (const width of [390, 800, 1440]) {
   test(`Radio fits ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })

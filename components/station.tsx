@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { MotionLink as Link } from './page-transition'
 import { usePathname, useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, ListMusic, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'

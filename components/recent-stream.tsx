@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { MotionLink as Link } from './page-transition'
 import { useEffect, useState } from 'react'
 import { demoContent, type Track } from '../lib/content'
 import { shuffleRecent, updateRecentSelection, type RecentTrack } from '../lib/recent-selection'
