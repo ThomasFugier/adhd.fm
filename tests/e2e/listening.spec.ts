@@ -312,7 +312,7 @@ test('live radio recovers a lost browser device and retries a temporary playback
   await expect(page.getByRole('link', { name: 'Spotify connected', exact: true })).toBeVisible()
 })
 
-test('the upcoming lineup refreshes without navigation and a track click leaves radio mode', async ({ page }) => {
+test('the upcoming lineup refreshes without navigation and a track click leaves radio mode', async ({ page }, testInfo) => {
   const confirmPlayback = await mockSpotifyTab(page)
   const { track, end } = resolveRadioPlaylist(0, testRadioTracks)
   await page.clock.install({ time: 0 })
@@ -320,10 +320,28 @@ test('the upcoming lineup refreshes without navigation and a track click leaves 
   await page.goto('/')
   const upcoming = page.getByRole('region', { name: 'Up next' })
   const buttons = upcoming.getByRole('button')
+  const listen = page.getByRole('button', { name: 'Listen to radio' })
+  const assertFullWidth = async () => {
+    const action = listen.locator('.stage-invite-action')
+    await expect(action).toBeInViewport({ ratio: 1 })
+    const unusedWidth = await action.evaluate(element => {
+      const panel = element.closest('.stage-info')!
+      const styles = getComputedStyle(panel)
+      return panel.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight) -
+        element.getBoundingClientRect().width
+    })
+    expect(Math.abs(unusedWidth)).toBeLessThan(1)
+  }
   await expect(buttons).toHaveCount(3)
+  await assertFullWidth()
+  await page.screenshot({ path: testInfo.outputPath('listen-to-radio-mobile.png') })
   await expect(buttons.last()).toBeInViewport({ ratio: 1 })
   await page.setViewportSize({ width: 667, height: 375 })
   await expect(buttons.last()).toBeInViewport({ ratio: 1 })
+  await assertFullWidth()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await assertFullWidth()
+  await page.screenshot({ path: testInfo.outputPath('listen-to-radio-desktop.png') })
 
   await page.getByRole('button', { name: 'Listen to radio' }).click()
   const player = page.getByRole('region', { name: 'Global player' })

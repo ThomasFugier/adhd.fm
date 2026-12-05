@@ -144,8 +144,8 @@ body:has(.radio-page) > .global-player:not(.player-expanded) { grid-row: 4; posi
 .stage-label { color: var(--dark-muted); margin-bottom: 12px }
 .stage-song h2 { font-size: clamp(1.7rem, min(5.4vw, 9dvh), 6rem); font-weight: 825; line-height: .95; letter-spacing: -.054em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .stage-song .stage-invite-heading { display: block; overflow: visible }
-.stage-invite { display: grid; justify-items: start; gap: clamp(6px, 2dvh, 18px); width: fit-content; max-width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; letter-spacing: inherit }
-.stage-invite-action { display: inline-flex; align-items: center; gap: 7px; padding: 6px 10px; background: var(--radio-neon); color: var(--player-ink); font: 500 .75rem/1.2 var(--mono); letter-spacing: 0 }
+.stage-invite { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(6px, 2dvh, 18px); width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; letter-spacing: inherit }
+.stage-invite-action { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: clamp(52px, 8dvh, 78px); padding: 10px clamp(8px, 2vw, 24px); background: var(--radio-neon); color: var(--player-ink); font: 800 clamp(1rem, 2vw, 1.45rem)/1.15 var(--sans); letter-spacing: 0; text-align: center }
 .stage-invite:hover:not(:disabled) .stage-invite-action { background: #edffb0 }
 .stage-invite:disabled .stage-invite-action { opacity: .7 }
 .stage-invite-action svg { flex: 0 0 auto }
@@ -384,7 +384,7 @@ progress::-moz-progress-bar { background: var(--accent) }
   .radio-upcoming h3 { margin-bottom: 3px; font-size: .65rem }
   .radio-upcoming button { min-height: 26px; padding: 2px 3px }
   .stage-actions { margin-top: 8px; gap: 5px 10px }
-  .stage-invite-action { padding: 4px 7px }
+  .stage-invite-action { min-height: 44px; padding: 6px 8px; font-size: .95rem }
 }
 @media (max-height: 650px) {
   body:has(.radio-page) .masthead-inner { height: 56px }
@@ -420,6 +420,10 @@ progress::-moz-progress-bar { background: var(--accent) }
   .stage-info:has(.radio-upcoming) .stage-song { grid-area: song }
   .stage-info:has(.radio-upcoming) .stage-controls { grid-area: controls }
   .radio-upcoming { grid-area: lineup; margin-top: 0 }
+  .stage-info:has(.radio-upcoming):has(.stage-invite) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "song" "lineup" "controls" }
+  .stage-info:has(.stage-invite) .radio-upcoming ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px }
+  .stage-info:has(.stage-invite) .radio-upcoming button { font-size: .74rem; gap: 3px }
+  .stage-info:has(.stage-invite) .radio-upcoming button svg { width: 11px }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important }
