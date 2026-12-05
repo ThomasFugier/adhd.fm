@@ -72,7 +72,18 @@ button { color: inherit }
 .radio-time { display: flex; align-items: flex-end; flex-direction: column; gap: 10px; padding-bottom: 4px }
 .radio-time .clock { font-size: 1rem; letter-spacing: .04em; font-variant-numeric: tabular-nums }
 .radio-time .clock span { color: var(--muted); font-size: .75rem; margin-left: 5px }
-.radio-time a { display: flex; align-items: center; gap: 5px; font-size: .81rem }
+.radio-time button { display: flex; align-items: center; gap: 7px; padding: 5px 8px; border: 1px solid var(--line); background: transparent; font: .78rem var(--mono) }
+.radio-time button:hover { border-color: var(--ink) }
+html:has(.radio-page) { overflow: clip }
+body:has(.radio-page) { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); height: 100dvh; padding-bottom: 0; overflow: clip }
+body:has(.radio-page) > .masthead { grid-row: 1 }
+body:has(.radio-page) > main { grid-row: 2; min-height: 0 }
+body:has(.radio-page) > .site-footer { grid-row: 3; margin-top: 0; padding-block: 8px; border-top: 0 }
+body:has(.radio-page) > .global-player:not(.player-expanded) { grid-row: 4; position: relative; inset: auto }
+.radio-page { height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) }
+.radio-heading { padding-block: clamp(8px, 2.7dvh, 24px) }
+.radio-heading h1 { font-size: clamp(2.5rem, min(9.3vw, 12dvh), 9rem) }
+.radio-stage { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
 .on-air-bar { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; gap: 12px; min-height: 44px; border-top: 1px solid var(--ink); color: var(--muted) }
 .air-signal { display: inline-flex; gap: 8px; align-items: center; color: var(--paper); background: var(--ink); padding: 5px 8px; font: 500 .73rem var(--mono); letter-spacing: .08em; white-space: nowrap }
 .signal-dot { width: 7px; height: 7px; background: #d5f34a; border-radius: 50% }
@@ -80,15 +91,16 @@ button { color: inherit }
 .air-upcoming { font-size: .85rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink) }
 .air-upcoming .mono { color: var(--muted); margin-right: 7px }
 .demo-signal { white-space: nowrap }
-.stage-grid { display: grid; grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr); min-height: clamp(350px, calc(100svh - 465px), 610px); background: var(--dark); color: var(--paper) }
-.radio-art { overflow: hidden; position: relative; min-height: 350px; background: var(--line) }
+.stage-grid { display: grid; grid-template-columns: minmax(0, 1.54fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; background: var(--dark); color: var(--paper) }
+.radio-art { overflow: hidden; position: relative; min-height: 0; background: var(--line) }
 .radio-art .graphic-artwork { position: absolute; inset: 0 }
 .radio-cover-inset { width: clamp(46px, 5.2vw, 82px); aspect-ratio: 1; position: absolute; inset: auto auto 14px 14px; border: 1px solid var(--paper) }
-.stage-info { min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 31px; padding: var(--gutter); padding-block: clamp(29px, 3.4vw, 53px) }
+.stage-info { min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: clamp(8px, 3dvh, 31px); padding: clamp(12px, 4dvh, 53px) var(--gutter) }
 .stage-label { color: var(--dark-muted); margin-bottom: 12px }
-.stage-song h2 { font-size: clamp(2.7rem, 5.4vw, 6rem); font-weight: 825; line-height: .95; letter-spacing: -.054em; text-wrap: balance; overflow-wrap: anywhere }
+.stage-song h2 { font-size: clamp(1.7rem, min(5.4vw, 9dvh), 6rem); font-weight: 825; line-height: .95; letter-spacing: -.054em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden }
 .stage-artist { font-size: clamp(1.15rem, 1.9vw, 1.65rem); font-weight: 650; margin-top: 12px; line-height: 1.25 }
 .stage-album { color: var(--dark-muted); margin-top: 4px; font-size: .91rem }
+.stage-artist, .stage-album { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .stage-album span { padding-inline: 3px }
 .stage-progress progress { display: block; width: 100%; height: 3px; color: var(--accent) }
 .stage-progress > div { display: flex; justify-content: space-between; color: var(--dark-muted); padding-top: 8px; font-size: .72rem; font-variant-numeric: tabular-nums }
@@ -102,13 +114,17 @@ progress::-moz-progress-bar { background: var(--accent) }
 .recent-radio-link { font-size: .85rem }
 .show-strip { border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px 30px; padding: 12px 0 }
 .show-label { color: var(--muted); white-space: nowrap }
-.show-names { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
+.show-names { display: flex; align-items: baseline; gap: 12px; min-width: 0 }
+.show-names strong, .show-host { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
 .show-names strong { font-size: 1.13rem; line-height: 1.1 }
 .show-host, .show-strip p { font-size: .86rem; color: var(--muted) }
-.show-strip p { justify-self: end; text-align: right }
+.show-strip p { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; justify-self: end; text-align: right }
 .show-icon { color: var(--ink) }
 
-.antenna { margin-top: 30px }
+.radio-schedule[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr); width: min(680px, calc(100% - 32px)); max-height: min(620px, calc(100dvh - 40px)); padding: clamp(12px, 3.75vw, 24px); overflow: hidden }
+.schedule-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.schedule-heading h2 { font-size: clamp(1.35rem, 4vw, 2rem); line-height: 1.15; letter-spacing: -.03em }
+.schedule { min-height: 0; overflow: auto; overscroll-behavior: contain }
 .antenna-tabs { display: flex; gap: clamp(17px, 4vw, 60px); border-bottom: 1px solid var(--ink) }
 .antenna-tabs button { font-size: 1.25rem; font-weight: 750; border: 0; border-bottom: 3px solid transparent; background: transparent; padding: 10px 0 8px; color: var(--muted) }
 .antenna-tabs button[aria-pressed=true] { border-color: var(--ink); color: var(--ink) }
@@ -255,26 +271,26 @@ progress::-moz-progress-bar { background: var(--accent) }
   .wordmark { font-size: 1.3rem; gap: 6px }
   .wordmark-icon { width: 30px; height: 30px }
   .wordmark-icon svg { width: 25px; height: 25px }
-  .radio-heading, .editorial-heading { padding: 23px 0 17px }
-  .radio-heading h1, .editorial-heading h1 { font-size: clamp(4rem, 13vw, 6rem); margin-top: 8px }
+  .editorial-heading { padding: 23px 0 17px }
+  .editorial-heading h1 { font-size: clamp(4rem, 13vw, 6rem); margin-top: 8px }
+  .radio-heading { padding-block: clamp(8px, 2.2dvh, 18px); gap: 8px }
+  .radio-heading h1 { font-size: clamp(2.5rem, min(13vw, 10dvh), 6rem); margin-top: 8px }
   .radio-time { gap: 6px; padding: 0 }
   .radio-time .clock { font-size: .79rem }
-  .radio-time a { font-size: .72rem }
-  .stage-grid { grid-template-columns: 1fr }
-  .radio-art { min-height: min(65vw, 385px) }
+  .radio-time button { font-size: .72rem }
+  .stage-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto }
   .radio-cover-inset { inset: auto auto 9px 9px }
-  .stage-info { padding: 22px 18px; gap: 18px }
-  .stage-song h2 { font-size: clamp(2.7rem, 10vw, 4.5rem) }
+  .stage-info { padding: clamp(10px, 2.3dvh, 22px) 18px; gap: clamp(8px, 2dvh, 18px) }
+  .stage-song h2 { font-size: clamp(1.55rem, min(8.7vw, 6dvh), 4.5rem); -webkit-line-clamp: 2 }
   .stage-label { margin-bottom: 8px }
   .stage-artist { margin-top: 8px }
   .on-air-bar .mono { font-size: .63rem; letter-spacing: .04em }
   .air-upcoming .mono { margin-right: 4px }
   .air-upcoming { font-size: .73rem }
-  .show-strip { grid-template-columns: 1fr; gap: 6px; padding-block: 12px }
+  .show-strip { grid-template-columns: 1fr; gap: 3px; padding-block: 8px }
   .show-strip p { justify-self: start; text-align: left }
   .show-names { gap: 7px }
   .show-label { font-size: .67rem }
-  .antenna { margin-top: 22px }
   .antenna-tabs button { font-size: 1.05rem }
   .broadcast-row { grid-template-columns: minmax(40px, 13%) 1fr auto; gap: 8px }
   .broadcast-row .row-show { font-size: .71rem; text-align: right }
@@ -311,13 +327,45 @@ progress::-moz-progress-bar { background: var(--accent) }
   .site-footer { margin-top: 34px; font-size: .69rem }
   .site-footer > span { display: grid; gap: 4px }
   .footer-demo { margin-left: 0 }
+  body:has(.radio-page) > .site-footer > span { display: inline }
+  body:has(.radio-page) .footer-demo { display: none }
 }
 
 @media (max-width: 385px) {
   :root { --page: calc(100% - 26px) }
-  .radio-time a { font-size: 0; gap: 0; padding: 4px }
   .antenna-tabs { gap: 15px }
   .show-strip p { font-size: .81rem }
+}
+@media (max-height: 650px) {
+  body:has(.radio-page) .masthead-inner { height: 56px }
+  .radio-heading { padding-block: 8px }
+  .radio-heading .section-label { display: none }
+  .radio-heading h1 { margin-top: 0; font-size: clamp(1.9rem, min(9vw, 10dvh), 4rem) }
+  .radio-time { padding-bottom: 0; gap: 3px }
+  .on-air-bar { min-height: 34px; padding-block: 4px }
+  .stage-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); grid-template-rows: minmax(0, 1fr) }
+  .stage-info { padding: clamp(7px, 2dvh, 14px) clamp(9px, 2vw, 20px); gap: clamp(5px, 1.5dvh, 12px) }
+  .stage-label { font-size: .64rem; margin-bottom: 4px }
+  .stage-song h2 { font-size: clamp(1.18rem, min(5vw, 6.8dvh), 3rem); -webkit-line-clamp: 2 }
+  .stage-artist { margin-top: 4px; font-size: .9rem }
+  .stage-album, .show-strip p { display: none }
+  .stage-progress > div, .stage-actions { margin-top: 5px; padding-top: 0 }
+  .stage-actions { gap: 4px 8px }
+  .stage-actions .listen-button, .stage-actions .player-live-status { width: auto; min-width: 0; min-height: 29px; padding: 3px 7px; gap: 5px; font-size: .76rem }
+  .stage-actions .listen-button svg { width: 13px; flex-shrink: 0 }
+  .recent-radio-link { font-size: .76rem }
+  .show-strip { padding-block: 4px }
+  body:has(.radio-page) > .site-footer { padding-block: 5px }
+}
+@media (max-width: 740px) and (max-height: 650px) {
+  body:has(.radio-page) .masthead-inner { height: 66px; grid-template-rows: 36px 30px }
+}
+@media (max-height: 450px) {
+  .stage-label, .stage-progress { display: none }
+  .stage-actions { margin-top: 0 }
+}
+@media (min-width: 560px) and (max-height: 450px) {
+  .stage-info:has(.stage-actions > *) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important }

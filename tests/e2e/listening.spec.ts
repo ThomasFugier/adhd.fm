@@ -215,12 +215,15 @@ test('public navigation fades the content into the site background while the pla
   await expect(page.locator('#main[data-fade-55], #main[data-fade-105]')).toHaveCount(0)
 })
 
-for (const width of [390, 800, 1440]) {
-  test(`Radio fits ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width < 600 ? 844 : 900 })
+for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [1440, 900]]) {
+  test(`Radio fits ${width} × ${height} without page scrolling`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height })
     await page.goto('/')
     await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height)
+    await expect(page.getByRole('heading', { name: 'No live broadcast' })).toBeInViewport()
+    await expect(page.getByRole('region', { name: 'Global player' })).toBeInViewport({ ratio: 1 })
     await page.screenshot({ path: testInfo.outputPath('radio.png') })
     if (width === 390) {
       await page.getByRole('button', { name: 'Expand player' }).click()
@@ -229,8 +232,23 @@ for (const width of [390, 800, 1440]) {
       await page.getByRole('button', { name: 'Collapse player' }).click()
       await expect(page.getByRole('slider', { name: 'Volume' })).toBeHidden()
     }
-    await page.getByRole('button', { name: 'History' }).click()
-    await expect(page.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true')
+    const scheduleButton = page.getByRole('button', { name: 'Schedule', exact: true })
+    await scheduleButton.click()
+    const schedule = page.getByRole('dialog', { name: 'Radio schedule' })
+    await expect(schedule).toBeInViewport({ ratio: 1 })
+    await schedule.getByRole('button', { name: 'History' }).click()
+    await expect(schedule.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true')
+    await schedule.getByRole('button', { name: 'Shows' }).click()
+    await expect(schedule.getByText('The Drift', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(schedule).toBeHidden()
+    await expect(scheduleButton).toBeFocused()
+    if (width === 320) {
+      await page.getByRole('link', { name: 'Press', exact: true }).click()
+      await page.getByRole('link', { name: /What Remains of Free Radio/ }).click()
+      await expect(page.getByRole('heading', { name: 'What Remains of Free Radio' })).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(height)
+    }
   })
 }
 
@@ -303,8 +321,12 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
       })
     })
     await page.clock.install({ time: now })
+    await page.setViewportSize({ width: 667, height: 375 })
     await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Beneath the Surface' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Beneath the Surface' })).toBeInViewport({ ratio: 1 })
+    const listen = page.getByRole('button', { name: 'Listen live' })
+    await expect(listen).toBeInViewport({ ratio: 1 })
+    expect(await listen.evaluate(button => button.getBoundingClientRect().bottom <= button.closest('.stage-grid')!.getBoundingClientRect().bottom)).toBe(true)
     await expect(page.getByText('ON AIR', { exact: true })).toBeVisible()
     await expect(page.locator('.radio-art img')).toHaveJSProperty('complete', true)
     const player = page.getByRole('region', { name: 'Global player' })
@@ -329,8 +351,9 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
     await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
     await expect(player.getByRole('status')).toHaveText('Off air')
     await expect(pageRoot).toHaveAttribute('data-fixture-audio', 'pause')
-    await page.getByRole('button', { name: 'History' }).click()
-    const schedule = page.getByRole('region', { name: 'Radio schedule' })
+    await page.getByRole('button', { name: 'Schedule', exact: true }).click()
+    const schedule = page.getByRole('dialog', { name: 'Radio schedule' })
+    await schedule.getByRole('button', { name: 'History' }).click()
     await expect(schedule.getByText('Beneath the Surface', { exact: true })).toBeVisible()
     await expect(schedule.getByText(/Vanishing Lines|AC\/DC|Backup relay/)).toHaveCount(0)
   } finally {

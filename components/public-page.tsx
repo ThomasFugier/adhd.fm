@@ -1,8 +1,8 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Radio, Search } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ArrowLeft, ArrowUpRight, CalendarDays, Headphones, Pause, Play, Radio, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
 import { spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
@@ -23,6 +23,7 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 function RadioPage() {
   const { radio, playing, mode, returnLive, content, now, spotifyAccount } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
+  const schedule = useRef<HTMLDialogElement>(null)
   const current = radio?.current?.track.audioUrl ? radio.current : undefined
   const showId = current?.show.id
   const graphic = useMemo(() => {
@@ -38,7 +39,7 @@ function RadioPage() {
   return <div className="radio-page page-wrap">
     <div className="radio-heading">
       <div><p className="section-label"><span className="label-mark" /> INDEPENDENT RADIO</p><h1>Radio<span>.</span></h1></div>
-      <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><a href="#antenna">Schedule <ArrowDown size={14} /></a></div>
+      <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><button type="button" aria-haspopup="dialog" onClick={() => schedule.current?.showModal()}><CalendarDays size={14} />Schedule</button></div>
     </div>
     <div className="radio-stage">
       <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {current ? 'ON AIR' : 'OFF AIR'}</span>{next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {next[0].track.title}</span>}</div>
@@ -67,22 +68,26 @@ function RadioPage() {
       </div>
       <div className="show-strip">
         <div className="show-names"><span className="mono show-label">{current ? 'CURRENT SHOW' : 'RADIO SCHEDULE'}</span><strong>{current?.show.title ?? 'Upcoming shows'}</strong>{current && <span className="show-host">with {current.show.host}</span>}</div>
-        <p>{current?.show.description}</p>
+        {current && <p>{current.show.description}</p>}
         <TowerMark className="show-icon" />
       </div>
     </div>
-    <section className="antenna" id="antenna" aria-label="Radio schedule">
+    <dialog ref={schedule} className="station-modal radio-schedule" aria-labelledby="radio-schedule-heading">
+      <header className="schedule-heading">
+        <h2 id="radio-schedule-heading">Radio schedule</h2>
+        <form method="dialog"><button type="submit" className="icon-button" aria-label="Close schedule"><X size={20} /></button></form>
+      </header>
       <div className="antenna-tabs">
         <button type="button" aria-pressed={tab === 'next'} onClick={() => setTab('next')}>Up next</button>
         <button type="button" aria-pressed={tab === 'last'} onClick={() => setTab('last')}>History</button>
         <button type="button" aria-pressed={tab === 'program'} onClick={() => setTab('program')}>Shows</button>
       </div>
-      {tab === 'program' ? <div className="schedule">
-        {shows.length ? shows.map(item => <div className="broadcast-row" key={item.start}><time>{item === current ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>)}
-      </div> : <div className="schedule">
-        {entries.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">{tab === 'last' ? 'No recent broadcasts.' : 'No upcoming broadcasts.'}</p>}
-      </div>}
-    </section>
+      <div className="schedule" key={tab} tabIndex={0} role="region" aria-label="Schedule entries">
+        {tab === 'program'
+          ? (shows.length ? shows.map(item => <div className="broadcast-row" key={item.start}><time>{item === current ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>))
+          : entries.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">{tab === 'last' ? 'No recent broadcasts.' : 'No upcoming broadcasts.'}</p>}
+      </div>
+    </dialog>
   </div>
 }
 
