@@ -29,19 +29,18 @@ function RadioPage() {
   const [joinError, setJoinError] = useState('')
   const schedule = useRef<HTMLDialogElement>(null)
   const meters = useRef<HTMLDivElement>(null)
-  const sampleMotion = useCallback((time: number) => {
+  const sampleMotion = useCallback(() => {
     const levels = readSpectrum()
     const node = meters.current
+    const hasSignal = levels?.some(level => level > 0.01)
+    const signalState = hasSignal ? 'audio' : 'silent'
+    if (node && node.dataset.signal !== signalState) node.dataset.signal = signalState
+    if (!levels || !hasSignal) return
     if (node) {
-      const signal = levels ? 'audio' : 'ambient'
-      if (node.dataset.signal !== signal) node.dataset.signal = signal
       for (const index of meterBands) {
-        const ambient = 0.4 + 0.16 * Math.sin(time * 2.1 + index * 1.4) + 0.14 * Math.cos(time * 1.4 - index)
-        const level = levels ? Math.max(0.09, levels[index]) : ambient
-        node.style.setProperty(`--radio-band-${index}`, level.toFixed(3))
+        node.style.setProperty(`--radio-band-${index}`, levels[index].toFixed(3))
       }
     }
-    if (!levels) return 0
     const bass = (levels[0] + levels[1] + levels[2]) / 3
     const signal = levels.reduce((sum, level) => sum + level, 0) / levels.length
     return bass * 0.7 + signal * 0.3
@@ -75,9 +74,9 @@ function RadioPage() {
   }, [enableSpotifyBrowser, scheduled, spotifyAccount.browserAuthorized])
 
   return <div className="radio-page page-wrap">
-    <div ref={meters} className="radio-meters" data-active={visualPlaying} aria-hidden="true">
+    <div key={visualPlaying ? 'signal' : 'idle'} ref={meters} className="radio-meters" data-active={visualPlaying} aria-hidden="true">
       {['left', 'right'].map(side => <div key={side} className={`radio-meter radio-meter-${side}`}>
-        {meterBands.map(index => <span key={index} style={{ '--band-level': `var(--radio-band-${index}, .12)` } as CSSProperties} />)}
+        {meterBands.map(index => <span key={index} style={{ '--band-level': `var(--radio-band-${index}, 0)` } as CSSProperties} />)}
       </div>)}
     </div>
     <div className="radio-heading">

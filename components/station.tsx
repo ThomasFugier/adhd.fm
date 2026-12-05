@@ -387,7 +387,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     })
   }
   const value: StationValue = {
-    content, now, radio, playing: active, visualPlaying: active && !muted && volume > 0, readSpectrum,
+    content, now, radio, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum,
     mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, followingSchedule, current: live ? liveTrack : spotifyMode ? undefined : track,
     returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinScheduledListening, setRecentSelection,
   }

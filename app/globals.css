@@ -82,13 +82,13 @@ body:has(.radio-page) > main { grid-row: 2; min-height: 0 }
 body:has(.radio-page) > .site-footer { grid-row: 3; margin-top: 0; padding-block: 8px; border-top: 0 }
 body:has(.radio-page) > .global-player:not(.player-expanded) { grid-row: 4; position: relative; inset: auto }
 .radio-page { position: relative; height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) }
-.radio-meters { position: absolute; z-index: 1; inset-block: 0; inset-inline: calc((100% - 100vw) / 2); display: flex; justify-content: space-between; align-items: center; pointer-events: none }
+.radio-meters { position: absolute; z-index: 1; inset-block: 0; inset-inline: calc((100% - 100vw) / 2); display: none; justify-content: space-between; align-items: center; pointer-events: none }
+.radio-meters[data-active=true][data-signal=audio] { display: flex }
 .radio-meter { display: grid; align-content: space-between; width: clamp(12px, 2.1vw, 30px); height: clamp(54px, 16dvh, 118px); padding: 7px 2px; background: #23271b }
 .radio-meter-left { border-right: 1px solid #536035 }
 .radio-meter-right { border-left: 1px solid #536035 }
 .radio-meter span { height: clamp(2px, .55dvh, 5px); background: var(--radio-neon); transform: scaleX(var(--band-level)); transform-origin: left center; box-shadow: 0 0 4px #d5f34a65 }
 .radio-meter-right span { transform-origin: right center }
-.radio-meters[data-active=false] .radio-meter span { transform: scaleX(.24); opacity: .48; box-shadow: none }
 .radio-heading { padding-block: clamp(8px, 2.7dvh, 24px) }
 .radio-heading h1 { font-size: clamp(2.5rem, min(9.3vw, 12dvh), 9rem) }
 .radio-stage { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto }
@@ -386,5 +386,5 @@ progress::-moz-progress-bar { background: var(--accent) }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important }
-  .radio-meters[data-active=true] .radio-meter span { transform: scaleX(.4); box-shadow: none }
+  .radio-meters[data-active=true][data-signal=audio] { display: none }
 }

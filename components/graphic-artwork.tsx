@@ -8,7 +8,7 @@ type ArtworkProps = {
   animated?: boolean
   className?: string
   canvasRef?: Ref<HTMLCanvasElement>
-  sampleMotion?: (time: number) => number
+  sampleMotion?: () => number | undefined
 }
 
 export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = true, className = '', canvasRef, sampleMotion }: ArtworkProps) {
@@ -35,17 +35,20 @@ export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = 
     function paint(time: number, energy = 0) {
       if (!context || !width || !height) return
       context.setTransform(scale, 0, 0, scale, 0, 0)
-      drawArtwork(context, width, height, config, sampleMotion ? time * 2.35 : time, energy)
+      drawArtwork(context, width, height, config, time, energy)
     }
 
     function tick(time: number) {
       if (!lastFrame) lastFrame = time
       const delta = time - lastFrame
       if (delta >= interval - 1) {
-        elapsed += Math.min(delta, 100) / 1000
-        if (sampleMotion) motion.current.elapsed = elapsed
         lastFrame = time
-        paint(elapsed, sampleMotion?.(elapsed))
+        const energy = sampleMotion?.()
+        if (!sampleMotion || energy !== undefined) {
+          elapsed += Math.min(delta, 100) / 1000 * (sampleMotion ? (energy ?? 0) * 6 : 1)
+          if (sampleMotion) motion.current.elapsed = elapsed
+          paint(elapsed, energy)
+        }
       }
       frame = requestAnimationFrame(tick)
     }

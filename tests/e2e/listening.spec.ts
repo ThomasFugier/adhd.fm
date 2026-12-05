@@ -184,7 +184,17 @@ test('radio joins the current offset, follows boundaries and yields to article p
   await confirmHighway()
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
-  await expect(page.locator('.radio-meters')).toHaveAttribute('data-signal', 'ambient')
+  const meters = page.locator('.radio-meters')
+  await expect(meters).toHaveAttribute('data-active', 'false')
+  await expect(meters).toBeHidden()
+  const waves = page.locator('.radio-art canvas')
+  const still = await waves.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())
+  await page.evaluate(() => new Promise<void>(resolve => {
+    let remaining = 4
+    const next = () => { if (--remaining) requestAnimationFrame(next); else resolve() }
+    requestAnimationFrame(next)
+  }))
+  expect(await waves.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())).toBe(still)
   await expect(player.getByRole('button', { name: /Pause|Next track/ })).toHaveCount(0)
 
   const next = page.waitForRequest('**/api/spotify/play-recent')
@@ -335,7 +345,7 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
     await expect(page.getByRole('heading', { name: 'No live broadcast' })).toBeInViewport()
     await expect(page.getByRole('region', { name: 'Global player' })).toBeInViewport({ ratio: 1 })
     await expect(page.locator('.radio-meter')).toHaveCount(2)
-    await expect(page.locator('.radio-meters')).toHaveAttribute('data-active', 'false')
+    await expect(page.locator('.radio-meters')).toBeHidden()
     await page.screenshot({ path: testInfo.outputPath('radio.png') })
     if (width === 390) {
       await page.getByRole('button', { name: 'Expand player' }).click()
@@ -452,6 +462,7 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
     await expect(meters).toHaveAttribute('data-active', 'true')
     if (await page.evaluate(() => 'captureStream' in HTMLMediaElement.prototype || 'mozCaptureStream' in HTMLMediaElement.prototype)) {
       await expect(meters).toHaveAttribute('data-signal', 'audio')
+      await expect(meters).toBeVisible()
       await expect.poll(() => meters.evaluate(element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--radio-band-3')))).toBeGreaterThan(0.18)
     }
     await expect(page.getByRole('button', { name: 'Listen to radio' })).toHaveCount(0)
@@ -465,6 +476,7 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
     await expect(player.getByRole('slider', { name: 'Playback position' })).toHaveCount(0)
     await page.getByRole('link', { name: 'ADHD.FM home' }).click()
     await expect(page.getByRole('heading', { name: 'Radio.' })).toBeVisible()
+    await expect(meters).toBeHidden()
     await page.clock.fastForward(294_000)
     await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
     await expect(player.getByRole('status')).toHaveText('Off air')
