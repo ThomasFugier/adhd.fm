@@ -2,7 +2,7 @@
 
 import { MotionLink as Link } from './page-transition'
 import { ArrowLeft, ArrowUpRight, Headphones, Play, Radio, Search } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
 import { spectrumEdges, spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
@@ -47,6 +47,8 @@ function RadioPage() {
     ...identity('hors-onde-direct', 'oscillation'), palette: palettes[0], density: 0.7, complexity: 0.68, speed: 0.42,
   }), [])
   const listeningLive = Boolean(radioTrack && playing)
+  const radioAvailable = spotifyAccount.recentEnabled
+  const gettingReady = startingRadio || spotifyBrowser.status === 'connecting'
   const needsSpotifySetup = spotifyAccount.recentEnabled && !spotifyAccount.browserAuthorized
 
   async function join() {
@@ -84,7 +86,7 @@ function RadioPage() {
       <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span></div>
     </div>
     <div className="radio-stage">
-      <div className="on-air-bar"><span className="air-signal"><span className={listeningLive ? 'signal-dot' : 'signal-dot offline'} /> {listeningLive ? 'ON AIR' : 'OFF AIR'}</span></div>
+      <div className="on-air-bar"><span className="air-signal"><span className={radioAvailable ? 'signal-dot' : 'signal-dot offline'} /> {listeningLive ? 'ON AIR' : radioAvailable ? 'LIVE RADIO' : 'OFF AIR'}</span></div>
       <div className="stage-grid">
         <figure className="radio-art">
           <GraphicArtwork config={graphic} animated={visualPlaying} sampleMotion={sampleMotion} />
@@ -92,47 +94,47 @@ function RadioPage() {
         </figure>
         <div className="stage-info">
           <div className="stage-song">
-            <p className="section-label stage-label">{listeningLive ? 'NOW PLAYING' : 'PLAYLIST RADIO'}</p>
-            {needsSpotifySetup
-              ? <>
-                  <h2>{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect to listen'}</h2>
-                  <p className="radio-connect-copy">{spotifyAccount.connected
-                    ? 'Reconnect to allow playback in this tab.'
-                    : 'Connect your Spotify Premium account to listen in this tab.'}</p>
-                </>
-              : <>
-                  <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? 'ADHD.FM playlist' : 'No live broadcast'}</h2>
-                  <p className="stage-artist">{radioTrack?.artist ?? stationName}</p>
-                  {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
-                </>}
+            {listeningLive && radioTrack ? <>
+              <p className="section-label stage-label">NOW PLAYING</p>
+              <h2>{radioTrack.title}</h2>
+              <p className="stage-artist">{radioTrack.artist}</p>
+              {radioTrack.album && <p className="stage-album">{radioTrack.album}</p>}
+            </> : needsSpotifySetup ? <form action="/api/spotify/connect" method="get">
+              <input type="hidden" name="mode" value="recent" />
+              <input type="hidden" name="returnTo" value="/" />
+              <RadioInvite type="submit" action={spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'} />
+              <p className="radio-connect-copy">{spotifyAccount.connected
+                ? 'Reconnect to allow playback in this tab.'
+                : 'Connect your Spotify Premium account to listen in this tab.'}</p>
+            </form> : radioAvailable
+              ? <RadioInvite type="button" disabled={gettingReady} onClick={join} action={gettingReady ? 'Getting ready…' : 'Listen to radio'} />
+              : <h2>No live broadcast</h2>}
           </div>
           {spotifyAccount.browserAuthorized && <UpcomingRadio
             disabled={startingSelection || spotifyBrowser.status === 'connecting'}
             onPlay={playUpcoming}
           />}
-          <div className="stage-controls">
-            <div className="stage-actions">
-              {spotifyAccount.recentEnabled && (needsSpotifySetup
-                ? <form action="/api/spotify/connect" method="get">
-                    <input type="hidden" name="mode" value="recent" />
-                    <input type="hidden" name="returnTo" value="/" />
-                    <button className="solid-button listen-button radio-connect-button" type="submit">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
-                  </form>
-                : listeningLive ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
-                  : <button className="solid-button listen-button" type="button" disabled={startingRadio || spotifyBrowser.status === 'connecting'} onClick={join}>
-                      <Radio size={17} />Listen to radio
-                    </button>)}
-            </div>
+          {(listeningLive || radioError || spotifyBrowser.error) && <div className="stage-controls">
+            {listeningLive && <div className="stage-actions"><span className="player-live-status"><span className="signal-dot" />Listening live</span></div>}
             {(radioError || spotifyBrowser.error) && <p className="radio-listening-error" role="status">{radioError || spotifyBrowser.error}</p>}
-          </div>
+          </div>}
         </div>
       </div>
       <div className="show-strip">
-        <div className="show-names"><span className="mono show-label">SPOTIFY</span><a href={radioPlaylistUrl}>ADHD.FM playlist on Spotify <ArrowUpRight size={13} /></a></div>
+        <div className="show-names"><a href={radioPlaylistUrl}>ADHD.FM on Spotify <ArrowUpRight size={13} /></a></div>
         <TowerMark className="show-icon" />
       </div>
     </div>
   </div>
+}
+
+function RadioInvite({ action, ...button }: ComponentProps<'button'> & { action: string }) {
+  return <h2 className="stage-invite-heading">
+    <button className="stage-invite" {...button}>
+      <span>ADHD.FM is live!</span>
+      <span className="stage-invite-action"><Radio size={16} aria-hidden="true" />{action}</span>
+    </button>
+  </h2>
 }
 
 function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay: (track: RadioTrack) => void }) {

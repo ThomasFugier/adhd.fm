@@ -220,6 +220,8 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   await page.goto('/')
   const join = page.getByRole('button', { name: 'Listen to radio' })
   await expect(join).toBeEnabled()
+  await expect(join).toContainText('ADHD.FM is live!')
+  await expect(page.getByText('PLAYLIST RADIO', { exact: true })).toHaveCount(0)
   expect(playbackRequests).toHaveLength(0)
   const first = page.waitForRequest('**/api/spotify/play-radio')
   await join.click()
@@ -229,6 +231,9 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   await confirmPlayback({ uri: track.uri, name: track.title, artist: 'Test artist' })
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
+  await expect(page.getByRole('heading', { name: track.title, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'ADHD.FM is live!' })).toHaveCount(0)
+  await expect(page.locator('.air-signal')).toHaveText('ON AIR')
   const meters = page.locator('.radio-meters')
   await expect(meters).toHaveAttribute('data-active', 'false')
   await expect(meters).toBeHidden()
@@ -257,7 +262,7 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await page.clock.setFixedTime(new Date(end + nextTrack.durationMs + 800))
   await page.getByRole('link', { name: 'ADHD.FM home' }).click()
-  await expect(page.getByRole('heading', { name: 'ADHD.FM playlist' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'ADHD.FM is live!' })).toBeVisible()
   await expect(join).toBeEnabled()
   expect(playbackRequests).toHaveLength(3)
 
@@ -388,7 +393,7 @@ test('Radio invites signed-out listeners to connect Spotify and return to Radio'
   }))
   await page.goto('/')
   const radio = page.getByRole('main')
-  const heading = radio.getByRole('heading', { name: 'Connect to listen' })
+  const heading = radio.getByRole('heading', { name: 'ADHD.FM is live!' })
   const connect = radio.getByRole('button', { name: 'Connect Spotify' })
   await expect(radio.getByText('Connect your Spotify Premium account to listen in this tab.')).toBeVisible()
   await expect(radio.getByRole('button', { name: 'Listen to radio' })).toHaveCount(0)
@@ -420,7 +425,10 @@ test('a linked account without playback permission gets the Spotify playback con
   await expect(consent.getByRole('button', { name: 'Reconnect for playback' })).toBeVisible()
 })
 
-test('dark mode inverts site colors, preserves the player, and survives navigation and reload', async ({ page }, testInfo) => {
+test('dark mode styles the radio panel and badge, preserves the player, and survives navigation and reload', async ({ page }, testInfo) => {
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
+  }))
   await page.setViewportSize({ width: 320, height: 480 })
   await page.goto('/')
   const toggle = page.getByRole('button', { name: 'Dark mode' })
@@ -434,7 +442,9 @@ test('dark mode inverts site colors, preserves the player, and survives navigati
   const lightPlayer = await playerColors()
   await expect(toggle).toBeInViewport({ ratio: 1 })
   const brand = await page.getByRole('link', { name: 'ADHD.FM home' }).boundingBox()
-  const account = await page.getByRole('button', { name: 'Spotify unavailable' }).boundingBox()
+  const accountButton = page.getByRole('banner').getByRole('button', { name: 'Connect Spotify' })
+  await expect(accountButton).toBeVisible()
+  const account = await accountButton.boundingBox()
   expect(brand!.x + brand!.width).toBeLessThan(account!.x)
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(stage).toHaveCSS('background-color', 'rgb(23, 23, 23)')
@@ -442,10 +452,15 @@ test('dark mode inverts site colors, preserves the player, and survives navigati
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await expect(root).toHaveCSS('background-color', 'rgb(23, 23, 23)')
-  await expect(stage).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+  await expect(stage).toHaveCSS('background-color', 'rgb(37, 37, 33)')
+  await expect(stage).toHaveCSS('color', 'rgb(238, 236, 229)')
+  const badge = page.locator('.air-signal')
+  await expect(badge).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+  await expect(badge).toHaveCSS('color', 'rgb(238, 236, 229)')
   expect(await playerColors()).toEqual(lightPlayer)
   expect(await root.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
   expect(await root.evaluate(element => element.scrollHeight)).toBeLessThanOrEqual(480)
+  await expect(page.getByRole('button', { name: 'ADHD.FM is live!' })).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: testInfo.outputPath('radio-dark-mobile.png') })
 
   await page.getByRole('link', { name: 'Press', exact: true }).click()
@@ -513,7 +528,7 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
       await page.getByRole('button', { name: 'Collapse player' }).click()
       await expect(page.getByRole('slider', { name: 'Volume' })).toBeHidden()
     }
-    await expect(page.getByRole('link', { name: 'ADHD.FM playlist on Spotify' })).toHaveAttribute('href', radioPlaylistUrl)
+    await expect(page.getByRole('link', { name: 'ADHD.FM on Spotify' })).toHaveAttribute('href', radioPlaylistUrl)
     await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toHaveCount(0)
     if (width === 320) {
       await page.getByRole('link', { name: 'Press', exact: true }).click()
