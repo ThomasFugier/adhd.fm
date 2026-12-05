@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { radioPlaylistUrl, resolveRadioPlaylist } from '../../lib/radio-playlist'
+import { radioPlaylistUrl, resolveRadioLineup, resolveRadioPlaylist } from '../../lib/radio-playlist'
 
 test('radio and magazine show when audio is unavailable', async ({ page }) => {
   await page.goto('/')
@@ -79,6 +79,10 @@ async function mockSpotifyTab(page: Page) {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
   }))
+  await page.route('**/api/spotify/radio-lineup', async route => {
+    const time = await page.evaluate(() => Date.now())
+    await route.fulfill({ json: resolveRadioLineup(time, testRadioTracks) })
+  })
   await page.route('**/api/spotify/play-recent', route => route.fulfill({ json: {} }))
   await page.route('**/api/spotify/play-radio', async route => {
     const time = await page.evaluate(() => Date.now())
@@ -212,6 +216,39 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   const rejoin = page.waitForRequest('**/api/spotify/play-radio')
   await join.click()
   expect((await rejoin).postDataJSON()).toEqual(expected)
+})
+
+test('the upcoming lineup refreshes without navigation and a track click leaves radio mode', async ({ page }) => {
+  const confirmPlayback = await mockSpotifyTab(page)
+  const { track, end } = resolveRadioPlaylist(0, testRadioTracks)
+  await page.clock.install({ time: 0 })
+  await page.setViewportSize({ width: 320, height: 480 })
+  await page.goto('/')
+  const upcoming = page.getByRole('region', { name: 'Up next' })
+  const buttons = upcoming.getByRole('button')
+  await expect(buttons).toHaveCount(3)
+  await expect(buttons.last()).toBeInViewport({ ratio: 1 })
+  await page.setViewportSize({ width: 667, height: 375 })
+  await expect(buttons.last()).toBeInViewport({ ratio: 1 })
+
+  await page.getByRole('button', { name: 'Listen to radio' }).click()
+  const player = page.getByRole('region', { name: 'Global player' })
+  await confirmPlayback({ uri: track.uri, name: track.title, artist: 'Test artist' })
+  await expect(player.getByRole('status')).toHaveText('Listening live')
+
+  const updated = page.waitForResponse('**/api/spotify/radio-lineup')
+  await page.clock.fastForward(end + 1_000)
+  const { upcoming: refreshed } = await (await updated).json() as ReturnType<typeof resolveRadioLineup>
+  expect(refreshed[0].start).toBeGreaterThan(end)
+  const choice = refreshed[0]
+  await expect(buttons.first()).toHaveAccessibleName(new RegExp(`^Play ${choice.title}`))
+  const request = page.waitForRequest('**/api/spotify/play-recent')
+  await buttons.first().click()
+  expect((await request).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [choice.uri] })
+  await confirmPlayback({ uri: choice.uri, name: choice.title, artist: 'Test artist' })
+  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Listen to radio' })).toBeVisible()
+  await expect(page).toHaveURL(/\/$/)
 })
 
 test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {

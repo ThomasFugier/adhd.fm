@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { stationName, type Article, type Block } from '../lib/content'
 import { spectrumEdges, spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
-import { radioPlaylistUrl } from '../lib/radio-playlist'
+import { radioPlaylistUrl, type RadioLineup, type RadioTrack } from '../lib/radio-playlist'
 import { identity, palettes } from '../lib/generative'
 import { Artwork, useStation } from './station'
 import { GraphicArtwork } from './graphic-artwork'
@@ -23,8 +23,9 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radioTrack, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio } = useStation()
-  const [joinError, setJoinError] = useState('')
+  const { radioTrack, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
+  const [radioError, setRadioError] = useState('')
+  const [startingSelection, setStartingSelection] = useState(false)
   const meters = useRef<HTMLDivElement>(null)
   const sampleMotion = useCallback(() => {
     const levels = readSpectrum()
@@ -49,9 +50,23 @@ function RadioPage() {
   const needsSpotifySetup = spotifyAccount.recentEnabled && !spotifyAccount.browserAuthorized
 
   async function join() {
-    setJoinError('')
+    setRadioError('')
     try { await joinRadio() }
-    catch (error) { setJoinError(error instanceof Error ? error.message : 'Unable to join listening in this tab.') }
+    catch (error) { setRadioError(error instanceof Error ? error.message : 'Unable to join listening in this tab.') }
+  }
+
+  async function playUpcoming(track: RadioTrack) {
+    setRadioError('')
+    if (!spotifyBrowser.deviceId) return enableSpotifyBrowser()
+    setStartingSelection(true)
+    try {
+      const url = `https://open.spotify.com/track/${track.uri.slice('spotify:track:'.length)}`
+      await playSpotifyHere([{ uri: track.uri, title: track.title, artist: track.artist ?? '', url }])
+    } catch (error) {
+      setRadioError(error instanceof Error ? error.message : 'Spotify playback is unavailable.')
+    } finally {
+      setStartingSelection(false)
+    }
   }
 
   useEffect(() => {
@@ -91,6 +106,10 @@ function RadioPage() {
                   {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
                 </>}
           </div>
+          {spotifyAccount.browserAuthorized && <UpcomingRadio
+            disabled={startingSelection || spotifyBrowser.status === 'connecting'}
+            onPlay={playUpcoming}
+          />}
           <div className="stage-controls">
             <div className="stage-actions">
               {spotifyAccount.recentEnabled && (needsSpotifySetup
@@ -104,7 +123,7 @@ function RadioPage() {
                       <Radio size={17} />Listen to radio
                     </button>)}
             </div>
-            {(joinError || spotifyBrowser.error) && <p className="radio-listening-error" role="status">{joinError || spotifyBrowser.error}</p>}
+            {(radioError || spotifyBrowser.error) && <p className="radio-listening-error" role="status">{radioError || spotifyBrowser.error}</p>}
           </div>
         </div>
       </div>
@@ -114,6 +133,60 @@ function RadioPage() {
       </div>
     </div>
   </div>
+}
+
+function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay: (track: RadioTrack) => void }) {
+  const [lineup, setLineup] = useState<RadioLineup['upcoming']>([])
+  const [unavailable, setUnavailable] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number
+    let loading = false
+    async function refresh() {
+      if (loading) return
+      loading = true
+      window.clearTimeout(timer)
+      try {
+        const response = await fetch('/api/spotify/radio-lineup', { signal: controller.signal })
+        if (!response.ok) throw new Error('Lineup unavailable')
+        const { upcoming, refreshInMs } = await response.json() as RadioLineup
+        if (controller.signal.aborted) return
+        setLineup(upcoming)
+        setUnavailable(false)
+        timer = window.setTimeout(refresh, Math.max(100, refreshInMs))
+      } catch {
+        if (controller.signal.aborted) return
+        setUnavailable(true)
+        timer = window.setTimeout(refresh, 15_000)
+      } finally {
+        loading = false
+      }
+    }
+    function refreshWhenVisible() {
+      if (!document.hidden) void refresh()
+    }
+    void refresh()
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
+  }, [])
+
+  return <section className="radio-upcoming" aria-labelledby="radio-up-next">
+    <h3 id="radio-up-next" className="section-label">Up next</h3>
+    {unavailable ? <p className="radio-listening-error">Lineup temporarily unavailable.</p>
+      : lineup.length ? <ol>{lineup.map(track => <li key={track.start}>
+          <button type="button" disabled={disabled} onClick={() => onPlay(track)} aria-label={`Play ${track.title} (scheduled for ${timeOf(track.start)} Paris time)`}>
+            <span className="radio-upcoming-time mono">{timeOf(track.start)}</span>
+            <strong>{track.title}</strong>
+            <Play size={14} fill="currentColor" aria-hidden="true" />
+          </button>
+        </li>)}</ol>
+      : <p className="radio-listening-error">Loading lineup…</p>}
+  </section>
 }
 
 function EditorialIndex({ section, articles }: { section: Article['section']; articles: Article[] }) {

@@ -110,6 +110,16 @@ progress { appearance: none; border: 0; background: var(--dark-line); border-rad
 progress::-webkit-progress-bar { background: var(--dark-line) }
 progress::-webkit-progress-value { background: var(--accent) }
 progress::-moz-progress-bar { background: var(--accent) }
+.radio-upcoming { min-width: 0; margin-top: auto }
+.radio-upcoming h3 { color: var(--dark-muted); margin-bottom: 6px }
+.radio-upcoming ol { list-style: none; margin: 0; padding: 0 }
+.radio-upcoming li { border-top: 1px solid var(--dark-line) }
+.radio-upcoming button { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(5px, 1vw, 14px); padding: 6px 4px; min-height: 36px; border: 0; background: transparent; color: var(--paper); text-align: left; font-size: clamp(.8rem, 1.4vw, 1rem) }
+.radio-upcoming button:hover:not(:disabled), .radio-upcoming button:focus-visible { color: var(--accent) }
+.radio-upcoming button:disabled { opacity: .6 }
+.radio-upcoming button strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.radio-upcoming button svg { color: var(--accent) }
+.radio-upcoming-time { color: var(--dark-muted); font-size: .73em }
 .stage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px }
 .listen-button { min-height: 46px; min-width: 170px; background: var(--paper); color: var(--ink) }
 .radio-connect-button { background: var(--accent) }
@@ -318,6 +328,8 @@ progress::-moz-progress-bar { background: var(--accent) }
   .stage-song h2 { font-size: clamp(1.25rem, min(5.2vw, 6.1dvh), 2.5rem); -webkit-line-clamp: 2 }
   .stage-artist { margin-top: 5px; font-size: 1rem }
   .stage-album { margin-top: 3px; font-size: .8rem }
+  .radio-upcoming h3 { margin-bottom: 3px; font-size: .65rem }
+  .radio-upcoming button { min-height: 26px; padding: 2px 3px }
   .stage-actions { margin-top: 8px; gap: 5px 10px }
   .stage-actions .listen-button { min-width: 0; min-height: 36px; padding: 4px 10px }
 }
@@ -351,6 +363,10 @@ progress::-moz-progress-bar { background: var(--accent) }
 }
 @media (min-width: 560px) and (max-height: 450px) {
   .stage-info:has(.stage-actions > *) { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center }
+  .stage-info:has(.radio-upcoming) { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); grid-template-areas: "song lineup" "controls lineup"; align-content: center }
+  .stage-info:has(.radio-upcoming) .stage-song { grid-area: song }
+  .stage-info:has(.radio-upcoming) .stage-controls { grid-area: controls }
+  .radio-upcoming { grid-area: lineup; margin-top: 0 }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important }

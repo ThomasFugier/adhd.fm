@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
   checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  RadioPlaylistError, sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
+  RadioPlaylistError, sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRadioLineup, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -98,6 +98,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (action === 'callback') return finishSpotify(config, request.nextUrl.searchParams, request.cookies.get('ho_spotify_pkce')?.value)
   if (action === 'recent') {
     return privateSpotify(request, config, [recentScope], 'Recent tracks are temporarily unavailable.', async session => ({ tracks: await spotifyRecentlyPlayed(session) }))
+  }
+  if (action === 'radio-lineup') {
+    return privateSpotify(request, config, spotifySdkScopes, 'The radio lineup is temporarily unavailable.', spotifyRadioLineup)
   }
   if (action === 'web-token') {
     const fetchSite = request.headers.get('sec-fetch-site')

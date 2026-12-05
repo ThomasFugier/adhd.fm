@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { z } from 'zod'
 import { unstable_cache } from 'next/cache'
 import { NextResponse } from 'next/server'
-import { initialRadioTracks, radioPlaylistId, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
+import { initialRadioTracks, radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -223,7 +223,7 @@ export async function spotifyPlaySelection(
 
 const playlistTrackSchema = recentTrackSchema.pick({
   uri: true, name: true, is_local: true, is_playable: true,
-}).extend({ duration_ms: z.number().int().positive() })
+}).extend({ artists: recentTrackSchema.shape.artists.optional(), duration_ms: z.number().int().positive() })
 const playlistPageSchema = z.object({
   items: z.array(z.object({ item: z.unknown(), is_local: z.boolean().optional() })),
   next: z.string().nullable(),
@@ -255,7 +255,12 @@ async function readRadioPlaylist(): Promise<RadioTrack[]> {
     for (const entry of page.items) {
       const track = playlistTrackSchema.safeParse(entry.item)
       if (!track.success || entry.is_local || track.data.is_local || track.data.is_playable === false) continue
-      tracks.push({ uri: track.data.uri, title: track.data.name, durationMs: track.data.duration_ms })
+      tracks.push({
+        uri: track.data.uri,
+        title: track.data.name,
+        artist: track.data.artists?.map(artist => artist.name).join(', '),
+        durationMs: track.data.duration_ms,
+      })
     }
     if (!page.next) return tracks
     if (!page.items.length) throw new Error('Spotify returned an empty playlist page')
@@ -267,12 +272,21 @@ const cachedRadioPlaylist = unstable_cache(readRadioPlaylist, ['spotify-radio-pl
 
 export class RadioPlaylistError extends Error {}
 
-export async function spotifyPlayRadio(session: Session, deviceId: string) {
+async function radioPlaylist() {
   const tracks = process.env.SPOTIFY_RADIO_REFRESH_TOKEN
     ? await cachedRadioPlaylist().catch(() => { throw new RadioPlaylistError('The Spotify radio playlist is temporarily unavailable.') })
     : initialRadioTracks
   if (!tracks.length) throw new RadioPlaylistError('The Spotify radio playlist has no playable tracks.')
+  return tracks
+}
 
+export async function spotifyRadioLineup() {
+  const tracks = await radioPlaylist()
+  return resolveRadioLineup(Date.now(), tracks)
+}
+
+export async function spotifyPlayRadio(session: Session, deviceId: string) {
+  const tracks = await radioPlaylist()
   const { track, start, end, positionMs } = resolveRadioPlaylist(Date.now(), tracks)
   await spotifyPlaySelection(session, deviceId, { uris: [track.uri], position_ms: positionMs })
   return { uri: track.uri, start, end, serverTime: Date.now() }
