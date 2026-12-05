@@ -23,10 +23,10 @@ function nextPoll(response: Response) {
   return Number.isFinite(wait) ? Math.min(2_147_483_647, Math.max(pollInterval, wait)) : pollInterval
 }
 
-export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: boolean; oauthResult?: string }) {
+export function RecentStream({ oauthResult }: { oauthResult?: string }) {
   const { stop, spotifyBrowser, spotifyAccount, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere } = useStation()
   const [watchPreference, setWatch] = useState<boolean | null>(null)
-  const recentAvailable = spotifyEnabled && spotifyAccount.recentEnabled
+  const recentAvailable = spotifyAccount.recentEnabled
   const watch = recentAvailable && spotifyAccount.browserAuthorized && (watchPreference ?? true)
   const connectionStatus = !spotifyAccount.checked ? 'Checking Spotify connection…'
     : !spotifyAccount.configured ? 'Spotify not configured'
@@ -191,7 +191,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
             <div className="recent-actions recent-playback">
               {spotifyBrowser.status === 'ready' && spotifyBrowser.deviceId
                 ? <button type="button" className="solid-button" onClick={launchInBrowser} disabled={transfer.busy || devicesBusy}>Play in the ADHD.FM player</button>
-                : <button type="button" className="solid-button" onClick={enableSpotifyBrowser} disabled={spotifyBrowser.status === 'connecting' || transfer.busy || devicesBusy}>{spotifyBrowser.status === 'connecting' ? 'Connecting browser player…' : 'Enable Spotify in this browser'}</button>}
+                : <button type="button" className="solid-button" onClick={enableSpotifyBrowser} disabled={spotifyBrowser.status === 'connecting' || transfer.busy || devicesBusy}>{spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player…' : 'Enable the ADHD.FM player'}</button>}
             </div>
             {spotifyBrowser.error && <p className="recent-status" role="status">{spotifyBrowser.error}</p>}
             <details className="recent-other-device">

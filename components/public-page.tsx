@@ -4,7 +4,6 @@ import { MotionLink as Link } from './page-transition'
 import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
-import { spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
 import { identity, palettes } from '../lib/generative'
 import { Artwork, useStation } from './station'
@@ -135,10 +134,8 @@ function ArticlePage({ article, articles }: { article: Article; articles: Articl
 }
 
 function ArticleBlock({ block, context }: { block: Block; context: string }) {
-  const { content, playSelection, stop } = useStation()
-  const [embed, setEmbed] = useState(false)
+  const { content, playSelection } = useStation()
   const { type, text, title, url, images, trackIds, seconds } = block
-  const spotify = spotifyItem(url)
   const tracks = (trackIds ?? []).flatMap(id => content.tracks.find(track => track.id === id) ?? [])
   const first = tracks[0]
   const playable = tracks.filter(track => track.audioUrl)
@@ -151,19 +148,17 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   if (type === 'video' && url) return <figure className="body-photo"><video src={url} controls preload="none" aria-label={title ?? 'Video'}><track kind="captions" /></video>{title && <figcaption>{title}</figcaption>}</figure>
   if (type === 'link' && url) return <p><a href={url} target="_blank" rel="noreferrer">{title || text || url} <ArrowUpRight size={14} /></a></p>
   if (type === 'artist') return <aside className="analysis"><p className="section-label">ARTIST</p><h2>{title || first?.artist}</h2>{text && <p>{text}</p>}</aside>
-  const spotifyPlayer = spotify ? <aside className="spotify-block">{embed ? <iframe title={title ?? 'Official Spotify player'} src={`https://open.spotify.com/embed/${spotify.kind}/${spotify.id}`} width="100%" height={spotify.kind === 'track' ? '152' : '352'} allow="encrypted-media; clipboard-write; fullscreen; picture-in-picture" loading="lazy" /> : <button className="outline-button" type="button" onClick={() => { stop(); setEmbed(true) }}>Show Spotify player</button>}</aside> : null
-  if (type === 'embed') return spotifyPlayer ?? <p>Audio unavailable</p>
+  if (type === 'embed') return <aside className="analysis">{title && <h2>{title}</h2>}<p>Audio unavailable</p></aside>
   if (type === 'analysis' || type === 'timestamp') {
     const listeningPoint = type === 'timestamp'
     return <aside className="analysis">
       <p className="section-label">{listeningPoint ? 'LISTENING POINT' : 'ANALYSIS'}</p><h2>{title}</h2>{text && <p>{text}</p>}
       {first?.audioUrl
         ? <button className="outline-button" type="button" onClick={() => playSelection([first], 'EDITORIAL', context, seconds)}><Headphones size={17} /> {listeningPoint ? `Listen at ${formatDuration(seconds ?? 0)}` : `Listen to ${first.title}`}</button>
-        : spotifyPlayer ?? ((listeningPoint || Boolean(trackIds?.length)) && <p>Audio unavailable</p>)}
+        : (listeningPoint || Boolean(trackIds?.length || url)) && <p>Audio unavailable</p>}
     </aside>
   }
   if (type !== 'album' && type !== 'playlist' && type !== 'track') return null
-  if (!playable.length && spotifyPlayer) return spotifyPlayer
   if (!first) return <p>Audio unavailable</p>
   const mode = type === 'album' ? 'ALBUM' : type === 'playlist' ? 'PLAYLIST' : 'TRACK'
   const label = mode === 'ALBUM' ? 'ALBUM' : mode === 'PLAYLIST' ? 'PLAYLIST' : 'TRACK'

@@ -44,7 +44,7 @@ test('recent stream uses the actual Spotify session to display the connection st
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected, recentEnabled: true, browserAuthorized: connected },
   }))
-  const recentStatus = page.getByRole('main').getByRole('status')
+  const recentStatus = page.getByRole('main').getByRole('status').filter({ hasText: /^Spotify (not connected|connected)$/ })
   await page.goto('/recent?spotify=connected')
   await expect(recentStatus).toHaveText('Spotify not connected')
   await expect(page.getByRole('button', { name: 'Connect Spotify', exact: true })).toBeVisible()
@@ -52,6 +52,59 @@ test('recent stream uses the actual Spotify session to display the connection st
   await page.reload()
   await expect(recentStatus).toHaveText('Spotify connected')
   await expect(page.getByRole('link', { name: 'Spotify connected', exact: true })).toBeVisible()
+})
+
+test('recent tracks use the global ADHD.FM player and stay in the same tab', async ({ page }) => {
+  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
+  }))
+  await page.route('**/api/spotify/recent', route => route.fulfill({
+    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
+  }))
+  await page.route('**/api/spotify/play-recent', route => route.fulfill({ json: {} }))
+  await page.addInitScript(trackUri => {
+    class TestSpotifyPlayer {
+      listeners = new Map<string, (payload: unknown) => void>()
+      paused = true
+      addListener(event: string, listener: (payload: unknown) => void) { this.listeners.set(event, listener) }
+      async connect() {
+        this.listeners.get('ready')?.({ device_id: 'adhd-fm-tab' })
+        return true
+      }
+      async activateElement() {}
+      async setVolume() {}
+      disconnect() {}
+      async togglePlay() { this.updatePlayback(!this.paused) }
+      updatePlayback(paused: boolean) {
+        this.paused = paused
+        this.listeners.get('player_state_changed')?.({
+          position: 0, duration: 180_000, paused,
+          track_window: {
+            current_track: { name: 'Recent track', uri: trackUri, artists: [{ name: 'An artist' }], album: { name: 'An album', images: [] } },
+          },
+        })
+      }
+      constructor() {
+        window.addEventListener('confirm-test-spotify-playback', () => this.updatePlayback(false))
+      }
+    }
+    Object.assign(window, { Spotify: { Player: TestSpotifyPlayer } })
+  }, uri)
+
+  await page.goto('/recent')
+  const playbackRequest = page.waitForRequest('**/api/spotify/play-recent')
+  await page.getByRole('button', { name: 'Play in the ADHD.FM player' }).click()
+  expect((await playbackRequest).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri] })
+  await page.evaluate(() => window.dispatchEvent(new Event('confirm-test-spotify-playback')))
+  const player = page.getByRole('region', { name: 'Global player' })
+  await expect(player.getByText('Recent track', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Press', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
+  await player.getByRole('button', { name: 'Pause', exact: true }).click()
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
+  await expect(page.locator('iframe[src*="open.spotify.com"]')).toHaveCount(0)
+  expect(page.context().pages()).toHaveLength(1)
 })
 
 test('a linked account without playback permission gets the Spotify playback consent flow', async ({ page }) => {

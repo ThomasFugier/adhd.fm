@@ -207,7 +207,6 @@ progress::-moz-progress-bar { background: var(--accent) }
 .article-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 .article-gallery img { width: 100%; aspect-ratio: 1 }
 .article-gallery figcaption { grid-column: 1/-1 }
-.spotify-block iframe { border: 0 }
 .analysis { border-left: 3px solid var(--ink); background: #e3e1d8; padding: 16px 20px }
 .analysis h2 { margin: 6px 0 8px }
 .analysis button { margin-top: 12px; font-size: .92rem }

@@ -6,7 +6,7 @@ La programmation linéaire s’appuie sur la file JSON et joue les enregistremen
 
 ## Écoute éditoriale
 
-Dans Studio, un bloc Spotify accepte une référence officielle de type morceau, album ou playlist. L’utilisateur affiche le lecteur Spotify puis déclenche sa lecture dans celui-ci. Le lecteur ADHD.FM se met en pause à l’ouverture. Aucun fichier audio Spotify ni métadonnée récupérée via Spotify n’est archivé par l’application. Les termes des widgets s’appliquent aux lecteurs embarqués. [Spotify Embeds](https://developer.spotify.com/documentation/embeds), [Spotify Widget Terms](https://developer.spotify.com/documentation/embeds/terms)
+Les articles jouent les fichiers audio configurés dans le lecteur global ADHD.FM. Les blocs contenant uniquement une référence Spotify affichent « Audio unavailable ». L’écoute Spotify privée se lance depuis **Recent stream** et aucun fichier audio Spotify ni métadonnée récupérée via Spotify n’est archivé par l’application.
 
 ## Connexion facultative
 
