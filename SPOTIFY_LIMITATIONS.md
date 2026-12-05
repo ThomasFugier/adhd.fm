@@ -18,7 +18,20 @@ Le SDK nécessite un compte Premium. Spotify applique un accès restreint en Dev
 
 ## Flux récent privé
 
-`SPOTIFY_RECENT_MODE=true` active l’expérience locale si le callback Spotify utilise une adresse IP loopback. Reliez le compte autorisé depuis **Recent stream**, même s’il est déjà associé dans l’en-tête du site. La connexion de ce mode demande `user-read-recently-played` pour lire les 50 dernières écoutes au maximum, `user-read-playback-state` pour lister les appareils et `user-modify-playback-state` pour lancer la sélection sur l’appareil que l’utilisateur choisit. Une lecture via Spotify Connect requiert Premium. [Écoutes récentes](https://developer.spotify.com/documentation/web-api/reference/get-recently-played), [Lancer la lecture](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
+`SPOTIFY_RECENT_MODE=true` active la sélection privée sur l’origine exacte de son callback Spotify. Reliez le compte autorisé depuis **Recent stream**, même s’il est déjà associé dans l’en-tête du site. La connexion de ce mode demande `user-read-recently-played` pour lire les 50 dernières écoutes au maximum, `user-read-playback-state` pour lister les appareils et `user-modify-playback-state` pour lancer la sélection sur l’appareil que l’utilisateur choisit. Une lecture via Spotify Connect requiert Premium. [Écoutes récentes](https://developer.spotify.com/documentation/web-api/reference/get-recently-played), [Lancer la lecture](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
 
 La liste est mélangée dans le navigateur et les titres sont liés à Spotify. Le suivi se suspend quand l’onglet est masqué, respecte les délais `Retry-After` et s’arrête quand on quitte ce mode. Les écoutes ne sont pas enregistrées et n’alimentent pas la grille publique. La lecture se lance par un clic explicite et se poursuit sur l’appareil Spotify. [Conditions de la plateforme Spotify](https://developer.spotify.com/terms), [Limites de l’API](https://developer.spotify.com/documentation/web-api/concepts/rate-limits)
+
+### Vercel
+
+Dans **Settings → Environment Variables**, ajoutez ces variables à l’environnement **Production**, puis redéployez. Utilisez un secret aléatoire distinct de celui du développement local.
+
+| Variable | Valeur |
+| --- | --- |
+| `SPOTIFY_CLIENT_ID` | Client ID affiché dans le tableau de bord Spotify |
+| `SPOTIFY_REDIRECT_URI` | `https://adhd-fm.vercel.app/api/spotify/callback` |
+| `SPOTIFY_SESSION_SECRET` | Chaîne aléatoire d’au moins 32 caractères |
+| `SPOTIFY_RECENT_MODE` | `true` |
+
+Ajoutez cette URI de retour exacte dans les paramètres de l’application Spotify. En Development Mode, autorisez le compte Spotify de l’auditeur si nécessaire. [Redirections Spotify](https://developer.spotify.com/documentation/web-api/concepts/redirect_uri), [Variables Vercel](https://vercel.com/docs/environment-variables/managing-environment-variables)
 

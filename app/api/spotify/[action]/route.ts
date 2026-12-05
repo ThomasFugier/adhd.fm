@@ -15,7 +15,7 @@ const playback = z.strictObject({
 type Config = NonNullable<ReturnType<typeof spotifyConfig>>
 type Connection = NonNullable<Awaited<ReturnType<typeof checkSpotify>>>
 
-function recentIsLocal(request: NextRequest, config: Config) {
+function recentIsEnabledForOrigin(request: NextRequest, config: Config) {
   // NextURL normalizes loopback IPs to localhost.
   return recentSpotifyEnabled(config)
     && request.headers.get('host') === config.uri.host
@@ -39,8 +39,8 @@ async function privateSpotify(
   request: NextRequest, config: Config, scope: string[], fallback: string,
   run: (session: Connection['session']) => Promise<object>,
 ) {
-  if (!recentIsLocal(request, config)) {
-    return NextResponse.json({ error: 'Recent stream is only available when enabled for local testing.' }, { status: 403, headers })
+  if (!recentIsEnabledForOrigin(request, config)) {
+    return NextResponse.json({ error: 'Recent stream is disabled or this URL does not match the Spotify callback origin.' }, { status: 403, headers })
   }
   let connection: Connection | null = null
   let response: NextResponse
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (!config) return NextResponse.json({ error: 'Spotify is unavailable' }, { status: 503, headers })
   if (action === 'connect') {
     const recent = request.nextUrl.searchParams.get('mode') === 'recent'
-    if (recent && !recentIsLocal(request, config)) return NextResponse.json({ error: 'Recent stream is only available when enabled for local testing.' }, { status: 403, headers })
+    if (recent && !recentIsEnabledForOrigin(request, config)) return NextResponse.json({ error: 'Recent stream is disabled or this URL does not match the Spotify callback origin.' }, { status: 403, headers })
     return startSpotify(config, recent)
   }
   if (action === 'callback') return finishSpotify(config, request.nextUrl.searchParams, request.cookies.get('ho_spotify_pkce')?.value)
@@ -99,7 +99,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (action !== 'disconnect' && action !== 'play-recent') return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
   const config = spotifyConfig()
   if (!config || request.headers.get('origin') !== config.uri.origin) return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
-  if (action === 'disconnect') return clearSpotify(config, request.nextUrl.searchParams.get('mode') === 'recent' && recentIsLocal(request, config))
+  if (action === 'disconnect') return clearSpotify(config, request.nextUrl.searchParams.get('mode') === 'recent' && recentIsEnabledForOrigin(request, config))
   const parsed = playback.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Invalid selection or device.' }, { status: 400, headers })
   return privateSpotify(request, config, [recentScope, playbackScope], 'Spotify playback is temporarily unavailable.', async session => {

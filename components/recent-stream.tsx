@@ -191,7 +191,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
               </a></li>)}
             </ol>
           </>}
-        </> : <p className="recent-status">Enable Spotify history in your local configuration.</p>}
+        </> : <p className="recent-status">Spotify history has not been configured for this deployment.</p>}
       </section>
       <section className="recent-demo">
         <h2>Shuffle demo</h2>

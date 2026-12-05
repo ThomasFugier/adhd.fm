@@ -29,7 +29,7 @@ export function spotifyConfig() {
 type Config = NonNullable<ReturnType<typeof spotifyConfig>>
 
 export function recentSpotifyEnabled(config = spotifyConfig()) {
-  return process.env.SPOTIFY_RECENT_MODE === 'true' && Boolean(config && loopbackHosts.includes(config.uri.hostname))
+  return process.env.SPOTIFY_RECENT_MODE === 'true' && Boolean(config)
 }
 
 export class SpotifyRequestError extends Error {
