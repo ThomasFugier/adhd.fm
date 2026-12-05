@@ -14,7 +14,7 @@ const tokensSchema = z.object({
   scope: z.string().optional(),
 })
 const sessionSchema = z.object({ access: z.string(), refresh: z.string(), expires: z.number(), accountId: z.string().nullable().optional(), scopes: z.array(z.string()).optional() })
-const listeningPath = z.string().regex(/^\/(?:(?:press|magazine)\/[a-z0-9-]+)?$/).max(200)
+const listeningPath = z.string().regex(/^\/(?:(?:press|magazine)\/[a-z0-9-]+|\?player=browser)?$/).max(200)
 export const spotifyPlaylistIdSchema = z.string().regex(/^[A-Za-z0-9]{22}$/)
 const pendingSchema = z.object({
   verifier: z.string(),

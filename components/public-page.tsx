@@ -16,14 +16,14 @@ const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone:
 const timeOf = (time: number) => broadcastTime.format(time)
 const meterBands = spectrumEdges.slice(1).map((_, index) => index)
 
-export function PublicPage({ section, articles = [], article, oauthResult }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string }) {
-  if (section === 'radio') return <RadioPage />
+export function PublicPage({ section, articles = [], article, oauthResult, browserRadio = false }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string; browserRadio?: boolean }) {
+  if (section === 'radio') return <RadioPage browserRadio={browserRadio} />
   if (article) return <ArticlePage key={article.slug} article={article} articles={articles} oauthResult={oauthResult} />
   return <EditorialIndex key={section} section={section} articles={articles} />
 }
 
-function RadioPage() {
-  const { radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
+function RadioPage({ browserRadio }: { browserRadio: boolean }) {
+  const { radioEmbedOpen, openRadioEmbed, radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
   const [selectionError, setSelectionError] = useState('')
   const [startingSelection, setStartingSelection] = useState(false)
   const meters = useRef<HTMLDivElement>(null)
@@ -46,7 +46,7 @@ function RadioPage() {
   const graphic = useMemo(() => ({
     ...identity('hors-onde-direct', 'oscillation'), palette: palettes[0], density: 0.7, complexity: 0.68, speed: 0.42,
   }), [])
-  const listeningLive = Boolean(radioTrack && playing)
+  const listeningLive = browserRadio && Boolean(radioTrack && playing)
   const radioAvailable = spotifyAccount.recentEnabled
   const gettingReady = startingRadio || spotifyBrowser.status === 'connecting'
   const needsSpotifySetup = spotifyAccount.recentEnabled && !spotifyAccount.browserAuthorized
@@ -73,8 +73,8 @@ function RadioPage() {
   }
 
   useEffect(() => {
-    if (spotifyAccount.browserAuthorized) enableSpotifyBrowser()
-  }, [enableSpotifyBrowser, spotifyAccount.browserAuthorized])
+    if (browserRadio && spotifyAccount.browserAuthorized) enableSpotifyBrowser()
+  }, [browserRadio, enableSpotifyBrowser, spotifyAccount.browserAuthorized])
 
   return <div className="radio-page page-wrap">
     <div key={visualPlaying ? 'signal' : 'idle'} ref={meters} className="radio-meters" data-active={visualPlaying} aria-hidden="true">
@@ -87,22 +87,25 @@ function RadioPage() {
       <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span></div>
     </div>
     <div className="radio-stage">
-      <div className="on-air-bar"><span className="air-signal"><span className={radioAvailable ? 'signal-dot' : 'signal-dot offline'} /> {listeningLive ? 'ON AIR' : radioAvailable ? 'LIVE RADIO' : 'OFF AIR'}</span></div>
+      <div className="on-air-bar"><span className="air-signal"><span className={!browserRadio || radioAvailable ? 'signal-dot' : 'signal-dot offline'} /> {!browserRadio ? 'RADIO PLAYLIST' : listeningLive ? 'ON AIR' : radioAvailable ? 'LIVE RADIO' : 'OFF AIR'}</span></div>
       <div className="stage-grid">
         <figure className="radio-art">
           <GraphicArtwork config={graphic} animated={visualPlaying} sampleMotion={sampleMotion} />
-          {radioTrack?.art && <Artwork className="radio-cover-inset" src={radioTrack.art} alt="" />}
+          {listeningLive && radioTrack?.art && <Artwork className="radio-cover-inset" src={radioTrack.art} alt="" />}
         </figure>
         <div className="stage-info">
           <div className="stage-song">
-            {listeningLive && radioTrack ? <>
+            {!browserRadio ? <>
+              <RadioInvite type="button" onClick={openRadioEmbed} action={radioEmbedOpen ? 'Go to player' : 'Listen to radio'} />
+              {radioEmbedOpen && <p className="radio-connect-copy" role="status">Press Play in the Spotify player below.</p>}
+            </> : listeningLive && radioTrack ? <>
               <p className="section-label stage-label">NOW PLAYING</p>
               <h2>{radioTrack.title}</h2>
               <p className="stage-artist">{radioTrack.artist}</p>
               {radioTrack.album && <p className="stage-album">{radioTrack.album}</p>}
             </> : needsSpotifySetup ? <form action="/api/spotify/connect" method="get">
               <input type="hidden" name="mode" value="recent" />
-              <input type="hidden" name="returnTo" value="/" />
+              <input type="hidden" name="returnTo" value="/?player=browser" />
               <RadioInvite type="submit" action={spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'} />
               <p className="radio-connect-copy">{spotifyAccount.connected
                 ? 'Reconnect to allow playback in this tab.'
@@ -110,9 +113,9 @@ function RadioPage() {
             </form> : radioAvailable
               ? <RadioInvite type="button" disabled={gettingReady} onClick={join} action={gettingReady ? 'Getting ready…' : 'Listen to radio'} />
               : <h2>No live broadcast</h2>}
-            {listeningError && <p className="radio-listening-error" role="status">{listeningError}</p>}
+            {browserRadio && listeningError && <p className="radio-listening-error" role="status">{listeningError}</p>}
           </div>
-          {spotifyAccount.browserAuthorized && <UpcomingRadio
+          {browserRadio && spotifyAccount.browserAuthorized && <UpcomingRadio
             disabled={startingSelection || spotifyBrowser.status === 'connecting'}
             onPlay={playUpcoming}
           />}

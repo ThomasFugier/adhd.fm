@@ -4,10 +4,10 @@ import { GenerativeLab } from '../../../components/generative-lab'
 import { SpotifyAccountPage } from '../../../components/recent-stream'
 import { readPublishedContent } from '../../../lib/public-content'
 
-export default async function Page({ params, searchParams }: { params: Promise<{ route?: string[] }>; searchParams: Promise<{ spotify?: string | string[] }> }) {
+export default async function Page({ params, searchParams }: { params: Promise<{ route?: string[] }>; searchParams: Promise<{ spotify?: string | string[]; player?: string | string[] }> }) {
   const { route = [] } = await params
   const [section, slug] = route
-  if (!section) return <PublicPage section="radio" />
+  if (!section) return <PublicPage section="radio" browserRadio={(await searchParams).player === 'browser'} />
   if (section === 'lab' && route.length === 1) return <GenerativeLab />
   if (section === 'recent' && route.length === 1) {
     const { spotify } = await searchParams

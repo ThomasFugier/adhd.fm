@@ -13,13 +13,45 @@ async function grantStudioAccess(page: Page, baseURL: string | undefined) {
   }])
 }
 
+test('the mobile radio opens a compact Spotify playlist without an ADHD.FM sign-in', async ({ page }) => {
+  const playlist = 'https://open.spotify.com/embed/playlist/0bDLK5QkdnxG7ckq0yrQqt?theme=0'
+  await page.setViewportSize({ width: 320, height: 480 })
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
+  }))
+  await page.route(playlist, route => route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' }))
+  const privateRequests: string[] = []
+  page.on('request', request => {
+    if (/\/api\/spotify\/(web-token|play-radio|connect)(?:\?|$)/.test(request.url())) privateRequests.push(request.url())
+  })
+
+  await page.goto('/')
+  const player = page.getByRole('region', { name: 'Global player' })
+  const frame = player.getByTitle('ADHD.FM Spotify playlist')
+  await expect(frame).toHaveCount(0)
+  await page.getByRole('button', { name: 'Listen to radio' }).click()
+  await expect(frame).toHaveAttribute('src', playlist)
+  await expect(frame).toBeInViewport({ ratio: 1 })
+  expect((await frame.boundingBox())!.width).toBeGreaterThanOrEqual(280)
+  expect((await player.boundingBox())!.height).toBeLessThan(100)
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(480)
+  await expect(frame.contentFrame().getByRole('button', { name: 'Play' })).toBeVisible()
+  expect(privateRequests).toEqual([])
+
+  await page.getByRole('link', { name: 'Magazine', exact: true }).click()
+  await expect(frame).toBeVisible()
+  await player.getByRole('button', { name: 'Close Spotify player' }).click()
+  await expect(frame).toHaveCount(0)
+  expect(page.context().pages()).toHaveLength(1)
+})
+
 test('radio and magazine show when audio is unavailable', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page).toHaveTitle('ADHD.FM — Independent Radio')
   await expect(page.getByRole('link', { name: 'ADHD.FM home' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Radio.' })).toBeVisible()
-  await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('RADIO PLAYLIST', { exact: true })).toBeVisible()
   await expect(page.getByRole('progressbar', { name: 'On-air track progress' })).toHaveCount(0)
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByText('Live radio', { exact: true })).toBeVisible()
@@ -244,7 +276,7 @@ test('a Spotify SDK connection without a ready event can be retried on Radio', a
   })
 
   await page.clock.install()
-  await page.goto('/')
+  await page.goto('/?player=browser')
   await expect(page.locator('html')).toHaveAttribute('data-spotify-token-delivered', '1')
   await page.clock.fastForward(20_000)
   await expect(page.getByText('Spotify did not register this tab as a player.', { exact: false })).toBeVisible()
@@ -258,7 +290,7 @@ test('mobile radio shows a Spotify refusal next to the listen button', async ({ 
   await mockSpotifyTab(page)
   const error = 'Spotify playback is limited to approved Premium accounts during the ADHD.FM beta.'
   await page.route('**/api/spotify/play-radio', route => route.fulfill({ status: 403, json: { error } }))
-  await page.goto('/')
+  await page.goto('/?player=browser')
 
   await page.getByRole('button', { name: 'Listen to radio' }).click()
   const message = page.locator('.stage-song').getByRole('status')
@@ -275,7 +307,7 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   page.on('request', request => {
     if (/\/api\/spotify\/play-(recent|radio)$/.test(request.url())) playbackRequests.push(request.postDataJSON())
   })
-  await page.goto('/')
+  await page.goto('/?player=browser')
   const join = page.getByRole('button', { name: 'Listen to radio' })
   await expect(join).toBeEnabled()
   await expect(join).toContainText('ADHD.FM is live!')
@@ -319,7 +351,7 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   await confirmPlayback({ uri: 'spotify:track:08mG3Y1vljYA6bvDt4Wqkj', name: 'Back in Black', artist: 'AC/DC' })
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await page.clock.setFixedTime(new Date(end + nextTrack.durationMs + 800))
-  await page.getByRole('link', { name: 'ADHD.FM home' }).click()
+  await page.goto('/?player=browser')
   await expect(page.getByRole('heading', { name: 'ADHD.FM is live!' })).toBeVisible()
   await expect(join).toBeEnabled()
   expect(playbackRequests).toHaveLength(3)
@@ -334,7 +366,7 @@ test('live radio recovers a lost browser device and retries a temporary playback
   const time = 35_500
   const { track } = resolveRadioPlaylist(time, testRadioTracks)
   await page.clock.setFixedTime(new Date(time))
-  await page.goto('/')
+  await page.goto('/?player=browser')
   const player = page.getByRole('region', { name: 'Global player' })
   const playback = { uri: track.uri, name: track.title, artist: 'Test artist' }
   const first = page.waitForResponse('**/api/spotify/play-radio')
@@ -375,7 +407,7 @@ test('the upcoming lineup refreshes without navigation and a track click leaves 
   const { track, end } = resolveRadioPlaylist(0, testRadioTracks)
   await page.clock.install({ time: 0 })
   await page.setViewportSize({ width: 320, height: 480 })
-  await page.goto('/')
+  await page.goto('/?player=browser')
   const upcoming = page.getByRole('region', { name: 'Up next' })
   const buttons = upcoming.getByRole('button')
   const listen = page.getByRole('button', { name: 'Listen to radio' })
@@ -418,7 +450,7 @@ test('the upcoming lineup refreshes without navigation and a track click leaves 
   await confirmPlayback({ uri: choice.uri, name: choice.title, artist: 'Test artist' })
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Listen to radio' })).toBeVisible()
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/\?player=browser$/)
 })
 
 test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {
@@ -467,7 +499,7 @@ test('Radio invites signed-out listeners to connect Spotify and return to Radio'
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
   }))
-  await page.goto('/')
+  await page.goto('/?player=browser')
   const radio = page.getByRole('main')
   const heading = radio.getByRole('heading', { name: 'ADHD.FM is live!' })
   const connect = radio.getByRole('button', { name: 'Connect Spotify' })
@@ -485,16 +517,16 @@ test('Radio invites signed-out listeners to connect Spotify and return to Radio'
   const connection = page.waitForRequest('**/api/spotify/connect?*')
   await connect.click()
   const url = new URL((await connection).url())
-  expect(Object.fromEntries(url.searchParams)).toEqual({ mode: 'recent', returnTo: '/' })
+  expect(Object.fromEntries(url.searchParams)).toEqual({ mode: 'recent', returnTo: '/?player=browser' })
 })
 
 test('a linked account without playback permission gets the Spotify playback consent flow', async ({ page }) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: false },
   }))
-  await page.goto('/')
+  await page.goto('/?player=browser')
   await expect(page.getByRole('button', { name: 'Listen to live demo' })).toHaveCount(0)
-  await expect(page.getByRole('main').locator('input[name="returnTo"]')).toHaveValue('/')
+  await expect(page.getByRole('main').locator('input[name="returnTo"]')).toHaveValue('/?player=browser')
   await page.getByRole('banner').getByRole('button', { name: 'Finish Spotify setup' }).click()
   const consent = page.locator('dialog form[action="/api/spotify/connect"]')
   await expect(consent.locator('input[name="mode"]')).toHaveValue('recent')
@@ -526,7 +558,7 @@ test('dark mode inverts the radio panel and badge, preserves the player, and sur
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(stage).toHaveCSS('background-color', 'rgb(23, 23, 23)')
   await expect(stage).toHaveCSS('color', 'rgb(238, 236, 229)')
-  await expect(badge).toHaveText('LIVE RADIO')
+  await expect(badge).toHaveText('RADIO PLAYLIST')
   await expect(badge).toHaveCSS('background-color', 'rgb(23, 23, 23)')
   await expect(badge).toHaveCSS('color', 'rgb(238, 236, 229)')
 
@@ -593,10 +625,10 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
   test(`Radio fits ${width} × ${height} without page scrolling`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height })
     await page.goto('/')
-    await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
+    await expect(page.getByText('RADIO PLAYLIST', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height)
-    await expect(page.getByRole('heading', { name: 'No live broadcast' })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Listen to radio' })).toBeInViewport()
     await expect(page.getByRole('region', { name: 'Global player' })).toBeInViewport({ ratio: 1 })
     await expect(page.locator('.radio-meter')).toHaveCount(2)
     await expect(page.locator('.radio-meters')).toBeHidden()
