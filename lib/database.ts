@@ -53,7 +53,8 @@ function migrateEnglishDemo(db: DatabaseSync) {
 
 function database() {
   if (connection) return connection;
-  const configuredPath = process.env.RADIO_DB_PATH;
+  // Vercel's read-only application directory cannot hold the local SQLite file.
+  const configuredPath = process.env.RADIO_DB_PATH || (process.env.VERCEL === '1' ? ':memory:' : undefined);
   const path = configuredPath === ':memory:' ? configuredPath : resolve(/* turbopackIgnore: true */ configuredPath || '.radio-data/radio.sqlite');
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
