@@ -249,6 +249,31 @@ test('an accepted Spotify request without browser audio offers a retry', async (
   expect(page.context().pages()).toHaveLength(1)
 })
 
+test('Radio invites signed-out listeners to connect Spotify and return to Radio', async ({ page }) => {
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
+  }))
+  await page.goto('/')
+  const radio = page.getByRole('main')
+  const heading = radio.getByRole('heading', { name: 'Connect to listen' })
+  const connect = radio.getByRole('button', { name: 'Connect Spotify' })
+  await expect(radio.getByText('Connect your Spotify Premium account to listen in this tab.')).toBeVisible()
+  await expect(radio.getByRole('button', { name: 'Listen to radio' })).toHaveCount(0)
+
+  for (const [width, height] of [[320, 480], [667, 375]]) {
+    await page.setViewportSize({ width, height })
+    await expect(heading).toBeInViewport({ ratio: 1 })
+    await expect(connect).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height)
+  }
+
+  await page.route('**/api/spotify/connect?*', route => route.fulfill({ status: 204 }))
+  const connection = page.waitForRequest('**/api/spotify/connect?*')
+  await connect.click()
+  const url = new URL((await connection).url())
+  expect(Object.fromEntries(url.searchParams)).toEqual({ mode: 'recent', returnTo: '/' })
+})
+
 test('a linked account without playback permission gets the Spotify playback consent flow', async ({ page }) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: false },

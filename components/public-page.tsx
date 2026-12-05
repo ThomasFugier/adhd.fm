@@ -46,6 +46,7 @@ function RadioPage() {
     ...identity('hors-onde-direct', 'oscillation'), palette: palettes[0], density: 0.7, complexity: 0.68, speed: 0.42,
   }), [])
   const listeningLive = Boolean(radioTrack && playing)
+  const needsSpotifySetup = spotifyAccount.recentEnabled && !spotifyAccount.browserAuthorized
 
   async function join() {
     setJoinError('')
@@ -77,17 +78,26 @@ function RadioPage() {
         <div className="stage-info">
           <div className="stage-song">
             <p className="section-label stage-label">{listeningLive ? 'NOW PLAYING' : 'PLAYLIST RADIO'}</p>
-            <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? radioTitle : 'No live broadcast'}</h2>
-            <p className="stage-artist">{radioTrack?.artist ?? stationName}</p>
-            {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
+            {needsSpotifySetup
+              ? <>
+                  <h2>{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect to listen'}</h2>
+                  <p className="radio-connect-copy">{spotifyAccount.connected
+                    ? 'Reconnect to allow playback in this tab.'
+                    : 'Connect your Spotify Premium account to listen in this tab.'}</p>
+                </>
+              : <>
+                  <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? radioTitle : 'No live broadcast'}</h2>
+                  <p className="stage-artist">{radioTrack?.artist ?? stationName}</p>
+                  {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
+                </>}
           </div>
           <div className="stage-controls">
             <div className="stage-actions">
-              {spotifyAccount.recentEnabled && (!spotifyAccount.browserAuthorized
+              {spotifyAccount.recentEnabled && (needsSpotifySetup
                 ? <form action="/api/spotify/connect" method="get">
                     <input type="hidden" name="mode" value="recent" />
                     <input type="hidden" name="returnTo" value="/" />
-                    <button className="solid-button listen-button" type="submit">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
+                    <button className="solid-button listen-button radio-connect-button" type="submit">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
                   </form>
                 : listeningLive ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
                   : <button className="solid-button listen-button" type="button" disabled={startingRadio || spotifyBrowser.status === 'connecting'} onClick={join}>
