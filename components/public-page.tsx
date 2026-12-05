@@ -23,8 +23,8 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radioTrack, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
-  const [radioError, setRadioError] = useState('')
+  const { radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
+  const [selectionError, setSelectionError] = useState('')
   const [startingSelection, setStartingSelection] = useState(false)
   const meters = useRef<HTMLDivElement>(null)
   const sampleMotion = useCallback(() => {
@@ -51,21 +51,22 @@ function RadioPage() {
   const gettingReady = startingRadio || spotifyBrowser.status === 'connecting'
   const needsSpotifySetup = spotifyAccount.recentEnabled && !spotifyAccount.browserAuthorized
 
-  async function join() {
-    setRadioError('')
-    try { await joinRadio() }
-    catch (error) { setRadioError(error instanceof Error ? error.message : 'Unable to join listening in this tab.') }
+  const listeningError = selectionError || radioError || spotifyBrowser.error
+
+  function join() {
+    setSelectionError('')
+    void joinRadio()
   }
 
   async function playUpcoming(track: RadioTrack) {
-    setRadioError('')
+    setSelectionError('')
     if (!spotifyBrowser.deviceId) return enableSpotifyBrowser()
     setStartingSelection(true)
     try {
       const url = `https://open.spotify.com/track/${track.uri.slice('spotify:track:'.length)}`
       await playSpotifyHere([{ uri: track.uri, title: track.title, artist: track.artist ?? '', url }])
     } catch (error) {
-      setRadioError(error instanceof Error ? error.message : 'Spotify playback is unavailable.')
+      setSelectionError(error instanceof Error ? error.message : 'Spotify playback is unavailable.')
     } finally {
       setStartingSelection(false)
     }
@@ -109,14 +110,14 @@ function RadioPage() {
             </form> : radioAvailable
               ? <RadioInvite type="button" disabled={gettingReady} onClick={join} action={gettingReady ? 'Getting ready…' : 'Listen to radio'} />
               : <h2>No live broadcast</h2>}
+            {listeningError && <p className="radio-listening-error" role="status">{listeningError}</p>}
           </div>
           {spotifyAccount.browserAuthorized && <UpcomingRadio
             disabled={startingSelection || spotifyBrowser.status === 'connecting'}
             onPlay={playUpcoming}
           />}
-          {(listeningLive || radioError || spotifyBrowser.error) && <div className="stage-controls">
-            {listeningLive && <div className="stage-actions"><span className="player-live-status"><span className="signal-dot" />Listening live</span></div>}
-            {(radioError || spotifyBrowser.error) && <p className="radio-listening-error" role="status">{radioError || spotifyBrowser.error}</p>}
+          {listeningLive && <div className="stage-controls">
+            <div className="stage-actions"><span className="player-live-status"><span className="signal-dot" />Listening live</span></div>
           </div>}
         </div>
       </div>

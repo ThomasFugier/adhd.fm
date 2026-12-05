@@ -24,6 +24,7 @@ type StationValue = {
   mode: PlaybackMode | 'SPOTIFY'
   radioTrack: ReturnType<typeof useSpotifyWebPlayer>['state']
   startingRadio: boolean
+  radioError: string
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
   spotifyBrowser: Pick<ReturnType<typeof useSpotifyWebPlayer>, 'status' | 'deviceId' | 'error' | 'state'>
   spotifyAccount: SpotifyAccount
@@ -62,6 +63,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
   const [radioMode, setRadioMode] = useState(false)
   const [startingRadio, setStartingRadio] = useState(false)
+  const [radioError, setRadioError] = useState('')
   const [radioSlot, setRadioSlot] = useState<{ url: string; nextAt: number; readyVersion: number } | null>(null)
   const [radioRetryAt, setRadioRetryAt] = useState<number | null>(null)
   const radioFailures = useRef(0)
@@ -161,6 +163,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     const previousQueue = spotifyQueue
     const previousTrack = spotify.readPlayback()?.url
     setError('')
+    setRadioError('')
     setRadioMode(radio)
     setStartingRadio(radio)
     setRadioRetryAt(null)
@@ -247,6 +250,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
   async function joinRadio() {
     radioFailures.current = 0
     setRadioRetryAt(null)
+    setRadioError('')
     setError('')
     if (!spotify.deviceId) {
       setRadioMode(true)
@@ -254,11 +258,12 @@ export function Station({ content, initialTime, children }: { content: Content; 
       enableSpotifyBrowser()
       return
     }
-    await startSpotifyPlayback([], true)
+    try { await startSpotifyPlayback([], true) }
+    catch (error) { setRadioError(error instanceof Error ? error.message : 'Could not join the stream.') }
   }
 
   const returnLive = () => {
-    void joinRadio().catch(error => setError(error instanceof Error ? error.message : 'Could not join the stream.'))
+    void joinRadio()
   }
 
   const radioDue = !radioSlot || now >= radioSlot.nextAt || radioSlot.readyVersion !== spotify.readyVersion
@@ -285,7 +290,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
       return
     }
     if (!spotify.deviceId || (!radioDue && !radioAudioLost && radioRetryAt === null)) return
-    void startSpotifyPlayback([], true, true).catch(error => setError(error instanceof Error ? error.message : 'Could not continue the radio.'))
+    void startSpotifyPlayback([], true, true).catch(error => setRadioError(error instanceof Error ? error.message : 'Could not continue the radio.'))
   })
 
   useEffect(() => {
@@ -409,9 +414,11 @@ export function Station({ content, initialTime, children }: { content: Content; 
   }
   const value: StationValue = {
     content, now, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum,
-    mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, startingRadio: startingRadio || retryingRadio,
+    mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, startingRadio: startingRadio || retryingRadio, radioError,
     playSelection, spotifyBrowser: { ...spotify, error: retryingRadio ? '' : spotify.error }, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere, joinRadio,
   }
+  const playerError = error || (pathname !== '/' && radioError) || (spotifyMode && !retryingRadio && spotify.error)
+
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
     <header className="masthead" inert={expanded}>
@@ -432,7 +439,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     <main id="main" inert={expanded}>{children}</main>
     <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link></nav></footer>
     <section className={`global-player ${live ? 'player-live' : 'player-on-demand'} ${expanded ? 'player-expanded' : ''}`} aria-label="Global player" onKeyDown={event => { if (expanded && event.key === 'Escape') setExpanded(false) }}>
-      {(error || (spotifyMode && !retryingRadio && spotify.error)) && <p className="player-error" role="status">{error || spotify.error}</p>}
+      {playerError && <p className="player-error" role="status">{playerError}</p>}
       <div className="player-inner">
         <div className="player-meta">
           <div className="mini-art">{art ? <Artwork src={art} /> : <TowerMark size={25} />}</div>

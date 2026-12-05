@@ -38,7 +38,7 @@ function spotifyError(error: unknown, fallback: string) {
   if (error instanceof RadioPlaylistError) return NextResponse.json({ error: error.message }, { status: 503, headers })
   if (error instanceof SpotifyRequestError) {
     if (error.status === 401) return NextResponse.json({ error: 'Reconnect your Spotify account.' }, { status: 401, headers })
-    if (error.status === 403) return NextResponse.json({ error: 'Spotify declined the request. In Development Mode, check that this account is allowed in User Management. Playback also requires Premium.' }, { status: 403, headers })
+    if (error.status === 403) return NextResponse.json({ error: 'Spotify playback is limited to approved Premium accounts during the ADHD.FM beta.' }, { status: 403, headers })
     if (error.status === 404) return NextResponse.json({ error: 'Spotify could not start that track in this tab.' }, { status: 404, headers })
     if (error.status === 429) {
       const delay = error.retryAfter && /^\d{1,9}$/.test(error.retryAfter) ? error.retryAfter : '30'

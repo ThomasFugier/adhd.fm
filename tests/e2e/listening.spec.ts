@@ -253,6 +253,20 @@ test('a Spotify SDK connection without a ready event can be retried on Radio', a
   expect((await retry).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab' })
 })
 
+test('mobile radio shows a Spotify refusal next to the listen button', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 640 })
+  await mockSpotifyTab(page)
+  const error = 'Spotify playback is limited to approved Premium accounts during the ADHD.FM beta.'
+  await page.route('**/api/spotify/play-radio', route => route.fulfill({ status: 403, json: { error } }))
+  await page.goto('/')
+
+  await page.getByRole('button', { name: 'Listen to radio' }).click()
+  const message = page.locator('.stage-song').getByRole('status')
+  await expect(message).toHaveText(error)
+  await expect(message).toBeInViewport({ ratio: 1 })
+  await expect(page.getByText('Listening live', { exact: true })).toHaveCount(0)
+})
+
 test('radio joins the shared playlist clock and yields to article playback', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
   const { track, end } = resolveRadioPlaylist(35_500, testRadioTracks)
