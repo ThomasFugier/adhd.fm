@@ -54,6 +54,7 @@ type Frame = {
   y: number
   phase: number
   clock: number
+  energy: number
   random: () => number
 }
 
@@ -67,7 +68,7 @@ function curve(ctx: CanvasRenderingContext2D, steps: number, point: (t: number) 
   ctx.stroke()
 }
 
-function oscillation({ ctx, config, x, y, phase, clock }: Frame) {
+function oscillation({ ctx, config, x, y, phase, clock, energy }: Frame) {
   const { palette, density, complexity } = config
   const count = Math.round(mix(24, 76, density))
   const frequency = mix(3.2, 6.7, complexity)
@@ -84,7 +85,7 @@ function oscillation({ ctx, config, x, y, phase, clock }: Frame) {
       const spread = Math.exp(-2.3 * across ** 2)
       const core = Math.exp(-9 * (across + bias) ** 2)
       const angle = across * frequency + lane * 3.2 + phase + clock * 0.32
-      const wave = Math.sin(angle) * y * 0.56 * spread + Math.cos(angle * 2.3 - phase) * y * 0.15 * core
+      const wave = (Math.sin(angle) * y * 0.56 * spread + Math.cos(angle * 2.3 - phase) * y * 0.15 * core) * (1 + energy * 0.66)
       const fold = Math.cos(angle * 0.92) * core * (0.27 + lane * 0.48)
       return [
         x * (across * 1.38 + fold),
@@ -259,7 +260,7 @@ function flow({ ctx, config, x, y, phase, clock, random }: Frame) {
 const renderers: Record<Family, (frame: Frame) => void> = { oscillation, dispersion, distortion, orbit, interference, expansion, flow }
 
 /** Draws in logical pixels, leaving the caller's backing-store transform intact. */
-export function drawArtwork(ctx: CanvasRenderingContext2D, width: number, height: number, config: GraphicConfig, time: number) {
+export function drawArtwork(ctx: CanvasRenderingContext2D, width: number, height: number, config: GraphicConfig, time: number, energy = 0) {
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return
   const unit = Math.min(width, height) / 100
   const random = randomFor(config.seed)
@@ -275,6 +276,6 @@ export function drawArtwork(ctx: CanvasRenderingContext2D, width: number, height
   ctx.scale(unit, unit)
   ctx.lineCap = 'round'
   ctx.lineJoin = 'round'
-  renderers[config.family]({ ctx, config: bounded, x: width / unit / 2, y: height / unit / 2, phase: random() * tau, clock, random })
+  renderers[config.family]({ ctx, config: bounded, x: width / unit / 2, y: height / unit / 2, phase: random() * tau, clock, energy: clamp(energy), random })
   ctx.restore()
 }

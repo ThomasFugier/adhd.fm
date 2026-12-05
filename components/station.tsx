@@ -19,6 +19,8 @@ type StationValue = {
   now: number
   radio: ReturnType<typeof resolveQueuedRadio>
   playing: boolean
+  visualPlaying: boolean
+  readSpectrum: () => Float32Array | undefined
   mode: PlaybackMode | 'SPOTIFY'
   followingSchedule: boolean
   current?: Track
@@ -58,6 +60,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const modal = useRef<HTMLDialogElement>(null)
   const provider = useRef<RecordedPlaybackProvider | null>(null)
   const sourceKey = useRef('')
+  const readSpectrum = useCallback(() => provider.current?.readSpectrum(), [])
   const { playback, volume, muted, setPlayback, setVolume, toggleMute } = usePlayer()
   const spotify = useSpotifyWebPlayer()
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
@@ -384,7 +387,8 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     })
   }
   const value: StationValue = {
-    content, now, radio, playing: active, mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, followingSchedule, current: live ? liveTrack : spotifyMode ? undefined : track,
+    content, now, radio, playing: active, visualPlaying: active && !muted && volume > 0, readSpectrum,
+    mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, followingSchedule, current: live ? liveTrack : spotifyMode ? undefined : track,
     returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinScheduledListening, setRecentSelection,
   }
   return <StationContext.Provider value={value}>

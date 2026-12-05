@@ -8,10 +8,12 @@ type ArtworkProps = {
   animated?: boolean
   className?: string
   canvasRef?: Ref<HTMLCanvasElement>
+  sampleMotion?: (time: number) => number
 }
 
-export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = true, className = '', canvasRef }: ArtworkProps) {
+export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = true, className = '', canvasRef, sampleMotion }: ArtworkProps) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const motion = useRef({ config, elapsed: 0 })
   useImperativeHandle(canvasRef, () => ref.current!, [])
 
   useEffect(() => {
@@ -25,14 +27,15 @@ export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = 
     let width = 0
     let height = 0
     let scale = 1
-    let elapsed = 0
+    if (motion.current.config !== config) motion.current = { config, elapsed: 0 }
+    let elapsed = sampleMotion ? motion.current.elapsed : 0
     let lastFrame = 0
     const interval = 1000 / 30
 
-    function paint(time: number) {
+    function paint(time: number, energy = 0) {
       if (!context || !width || !height) return
       context.setTransform(scale, 0, 0, scale, 0, 0)
-      drawArtwork(context, width, height, config, time)
+      drawArtwork(context, width, height, config, sampleMotion ? time * 2.35 : time, energy)
     }
 
     function tick(time: number) {
@@ -40,8 +43,9 @@ export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = 
       const delta = time - lastFrame
       if (delta >= interval - 1) {
         elapsed += Math.min(delta, 100) / 1000
+        if (sampleMotion) motion.current.elapsed = elapsed
         lastFrame = time
-        paint(elapsed)
+        paint(elapsed, sampleMotion?.(elapsed))
       }
       frame = requestAnimationFrame(tick)
     }
@@ -83,7 +87,7 @@ export const GraphicArtwork = memo(function GraphicArtwork({ config, animated = 
       reduced.removeEventListener('change', updateMotion)
       document.removeEventListener('visibilitychange', updateMotion)
     }
-  }, [animated, config])
+  }, [animated, config, sampleMotion])
 
   return <canvas ref={ref} className={`graphic-artwork ${className}`} aria-hidden="true" style={{ backgroundColor: config.palette.background }} />
 })

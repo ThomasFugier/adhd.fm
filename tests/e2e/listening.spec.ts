@@ -184,6 +184,7 @@ test('radio joins the current offset, follows boundaries and yields to article p
   await confirmHighway()
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
+  await expect(page.locator('.radio-meters')).toHaveAttribute('data-signal', 'ambient')
   await expect(player.getByRole('button', { name: /Pause|Next track/ })).toHaveCount(0)
 
   const next = page.waitForRequest('**/api/spotify/play-recent')
@@ -333,6 +334,8 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height)
     await expect(page.getByRole('heading', { name: 'No live broadcast' })).toBeInViewport()
     await expect(page.getByRole('region', { name: 'Global player' })).toBeInViewport({ ratio: 1 })
+    await expect(page.locator('.radio-meter')).toHaveCount(2)
+    await expect(page.locator('.radio-meters')).toHaveAttribute('data-active', 'false')
     await page.screenshot({ path: testInfo.outputPath('radio.png') })
     if (width === 390) {
       await page.getByRole('button', { name: 'Expand player' }).click()
@@ -445,6 +448,12 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
     const pageRoot = page.locator('html')
     await expect(pageRoot).toHaveAttribute('data-fixture-audio', 'playing')
     await expect(player.getByRole('status')).toHaveText('Listening live')
+    const meters = page.locator('.radio-meters')
+    await expect(meters).toHaveAttribute('data-active', 'true')
+    if (await page.evaluate(() => 'captureStream' in HTMLMediaElement.prototype || 'mozCaptureStream' in HTMLMediaElement.prototype)) {
+      await expect(meters).toHaveAttribute('data-signal', 'audio')
+      await expect.poll(() => meters.evaluate(element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--radio-band-3')))).toBeGreaterThan(0.18)
+    }
     await expect(page.getByRole('button', { name: 'Listen to radio' })).toHaveCount(0)
     await page.getByRole('link', { name: 'Press', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()

@@ -2,9 +2,9 @@
 
 import { MotionLink as Link } from './page-transition'
 import { ArrowLeft, ArrowUpRight, CalendarDays, Headphones, Play, Radio, Search, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
-import { spotifyItem } from '../lib/playback'
+import { spectrumEdges, spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
 import { scheduledSpotifySource } from '../lib/radio-queue'
 import { identity, palettes } from '../lib/generative'
@@ -14,6 +14,7 @@ import { TowerMark } from './tower-mark'
 
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/Paris' })
 const timeOf = (time: number) => broadcastTime.format(time)
+const meterBands = spectrumEdges.slice(1).map((_, index) => index)
 
 export function PublicPage({ section, articles = [], article, oauthResult }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string }) {
   if (section === 'radio') return <RadioPage />
@@ -22,11 +23,29 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radio, playing, followingSchedule, content, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinScheduledListening } = useStation()
+  const { radio, playing, visualPlaying, readSpectrum, followingSchedule, content, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinScheduledListening } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
   const schedule = useRef<HTMLDialogElement>(null)
+  const meters = useRef<HTMLDivElement>(null)
+  const sampleMotion = useCallback((time: number) => {
+    const levels = readSpectrum()
+    const node = meters.current
+    if (node) {
+      const signal = levels ? 'audio' : 'ambient'
+      if (node.dataset.signal !== signal) node.dataset.signal = signal
+      for (const index of meterBands) {
+        const ambient = 0.4 + 0.16 * Math.sin(time * 2.1 + index * 1.4) + 0.14 * Math.cos(time * 1.4 - index)
+        const level = levels ? Math.max(0.09, levels[index]) : ambient
+        node.style.setProperty(`--radio-band-${index}`, level.toFixed(3))
+      }
+    }
+    if (!levels) return 0
+    const bass = (levels[0] + levels[1] + levels[2]) / 3
+    const signal = levels.reduce((sum, level) => sum + level, 0) / levels.length
+    return bass * 0.7 + signal * 0.3
+  }, [readSpectrum])
   const live = Boolean(radio?.current.track.audioUrl)
   const scheduled = !live && Boolean(spotifyAccount.recentEnabled && radio && scheduledSpotifySource(radio.current))
   const current = live || scheduled ? radio?.current : undefined
@@ -35,7 +54,7 @@ function RadioPage() {
     if (!showId || showId === 'fallback') {
       return { ...identity('hors-onde-direct', 'oscillation'), palette: palettes.find(palette => palette.id === 'lime') ?? palettes[0], density: 0.7, complexity: 0.68, speed: 0.42 }
     }
-    return identity(`hors-onde-direct/${showId}`)
+    return identity(`hors-onde-direct/${showId}`, 'oscillation')
   }, [showId])
   const listeningLive = followingSchedule && playing
   const hasSource = (entry: NonNullable<typeof radio>['current']) => entry.track.audioUrl || (spotifyAccount.recentEnabled && scheduledSpotifySource(entry))
@@ -56,6 +75,11 @@ function RadioPage() {
   }, [enableSpotifyBrowser, scheduled, spotifyAccount.browserAuthorized])
 
   return <div className="radio-page page-wrap">
+    <div ref={meters} className="radio-meters" data-active={visualPlaying} aria-hidden="true">
+      {['left', 'right'].map(side => <div key={side} className={`radio-meter radio-meter-${side}`}>
+        {meterBands.map(index => <span key={index} style={{ '--band-level': `var(--radio-band-${index}, .12)` } as CSSProperties} />)}
+      </div>)}
+    </div>
     <div className="radio-heading">
       <div><p className="section-label"><span className="label-mark" /> INDEPENDENT RADIO</p><h1>Radio<span>.</span></h1></div>
       <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><button type="button" aria-haspopup="dialog" onClick={() => schedule.current?.showModal()}><CalendarDays size={14} />Schedule</button></div>
@@ -64,7 +88,7 @@ function RadioPage() {
       <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {live ? 'ON AIR' : scheduled ? 'SCHEDULED LISTENING' : 'OFF AIR'}</span>{next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {next[0].track.title}</span>}</div>
       <div className="stage-grid">
         <figure className="radio-art">
-          <GraphicArtwork config={graphic} />
+          <GraphicArtwork config={graphic} animated={visualPlaying} sampleMotion={sampleMotion} />
           {current && <Artwork className="radio-cover-inset" src={current.track.art} alt={current.show.id === 'fallback' ? `${stationName} artwork for the AC/DC backup` : `Cover art for ${current.track.album}`} />}
         </figure>
         <div className="stage-info">
