@@ -21,7 +21,7 @@ export function PublicPage({ section, articles = [], article }: { section: 'radi
 }
 
 function RadioPage() {
-  const { radio, playing, mode, toggle, returnLive, content, now } = useStation()
+  const { radio, playing, mode, toggle, returnLive, content, now, spotifyAccount } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
   const current = radio?.current
   const showId = current?.show.id
@@ -32,6 +32,8 @@ function RadioPage() {
     return identity(`hors-onde-direct/${showId}`)
   }, [showId])
   const onAir = playing && mode === 'RADIO'
+  const demoLive = spotifyAccount.recentEnabled && !current?.track.audioUrl
+  const listenLabel = demoLive ? 'Listen to live demo' : 'Listen live'
   const entries = tab === 'last' ? radio?.last : radio?.next
   const shows = current ? [current, ...(radio?.next ?? [])].filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id) : []
   return <div className="radio-page page-wrap">
@@ -55,8 +57,11 @@ function RadioPage() {
           </div>
           <div className="stage-controls">
             <div className="stage-progress"><progress value={radio?.position ?? 0} max={current?.track.duration ?? 1} aria-label="On-air track progress" /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current?.track.duration ?? 0)}</time></div></div>
-            <button type="button" className="solid-button listen-button" aria-label={onAir ? 'Pause live radio' : 'Listen live'} disabled={!current} onClick={mode === 'RADIO' ? toggle : returnLive}>{onAir ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{onAir ? 'Pause' : 'Listen live'}</button>
-            <Link href="/recent" className="recent-radio-link">Recent stream</Link>
+            <div className="stage-actions">
+              {demoLive && <Link href="/recent" className="solid-button listen-button"><Headphones size={17} /> Play your Spotify music</Link>}
+              <button type="button" className={`solid-button listen-button${demoLive ? ' listen-demo-button' : ''}`} aria-label={onAir ? 'Pause live radio' : listenLabel} disabled={!current} onClick={mode === 'RADIO' ? toggle : returnLive}>{onAir ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{onAir ? 'Pause' : listenLabel}</button>
+              {!demoLive && <Link href="/recent" className="recent-radio-link">{spotifyAccount.recentEnabled ? 'Play your Spotify music' : 'Recent stream'}</Link>}
+            </div>
           </div>
         </div>
       </div>

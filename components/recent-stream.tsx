@@ -1,7 +1,7 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { demoContent, type Track } from '../lib/content'
 import { shuffleRecent, updateRecentSelection, type RecentTrack } from '../lib/recent-selection'
 import { Artwork, useStation } from './station'
@@ -26,15 +26,23 @@ function nextPoll(response: Response) {
 }
 
 export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: boolean; oauthResult?: string }) {
-  const { content, current, playSelection, stop, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere } = useStation()
+  const { content, current, playSelection, stop, spotifyBrowser, spotifyAccount, enableSpotifyBrowser, playSpotifyHere } = useStation()
   const [demo, setDemo] = useState<Track[]>([])
-  const [watch, setWatch] = useState(false)
+  const [watchPreference, setWatch] = useState<boolean | null>(null)
+  const watch = spotifyEnabled && spotifyAccount.browserAuthorized && (watchPreference ?? true)
+  const prepared = useRef(false)
   const [tracks, setTracks] = useState<RecentTrack[]>([])
   const [status, setStatus] = useState('')
   const [devices, setDevices] = useState<Device[]>([])
   const [deviceId, setDeviceId] = useState('')
   const [devicesBusy, setDevicesBusy] = useState(false)
   const [transfer, setTransfer] = useState<Transfer>({ busy: false, message: '' })
+
+  useEffect(() => {
+    if (!watch || !tracks.length || prepared.current) return
+    prepared.current = true
+    enableSpotifyBrowser()
+  }, [enableSpotifyBrowser, tracks.length, watch])
 
   useEffect(() => {
     if (!watch || !spotifyEnabled) return
@@ -163,15 +171,16 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
         <h2>Spotify account</h2>
         <p>Sign in to the account you want to follow. Its recent tracks are shuffled into a selection in this browser.</p>
         {spotifyEnabled ? <>
-          {oauthResult === 'connected' && <p role="status">Account connected. You can now watch for recent tracks.</p>}
+          {oauthResult === 'connected' && !tracks.length && !status && <p role="status">Spotify linked. Loading your player…</p>}
+          {spotifyAccount.connected && !spotifyAccount.browserAuthorized && <p>Reconnect to grant permission to play Spotify in the ADHD.FM player.</p>}
           {oauthResult === 'disconnected' && <p role="status">Account disconnected.</p>}
           {(oauthResult === 'refused' || oauthResult === 'error') && <p role="status">Connection interrupted. Try again with the account you want to follow.</p>}
           <div className="recent-actions">
             <form action="/api/spotify/connect" method="get">
               <input type="hidden" name="mode" value="recent" />
-              <button type="submit" className="outline-button" disabled={transfer.busy || devicesBusy}>Link your Spotify account</button>
+              <button type="submit" className={spotifyAccount.browserAuthorized ? 'outline-button' : 'solid-button'} disabled={transfer.busy || devicesBusy}>{spotifyAccount.connected && !spotifyAccount.browserAuthorized ? 'Reconnect for playback' : 'Link your Spotify account'}</button>
             </form>
-            <button type="button" className="solid-button" onClick={toggleWatch} disabled={transfer.busy || devicesBusy}>{watch ? 'Stop watching' : 'Watch recent tracks'}</button>
+            {spotifyAccount.browserAuthorized && <button type="button" className="outline-button" onClick={toggleWatch} disabled={transfer.busy || devicesBusy}>{watch ? 'Stop watching' : 'Watch recent tracks'}</button>}
             {(tracks.length > 0 || oauthResult === 'connected') && <form action="/api/spotify/disconnect?mode=recent" method="post">
               <button type="submit" className="recent-disconnect" disabled={transfer.busy || devicesBusy}>Disconnect account</button>
             </form>}

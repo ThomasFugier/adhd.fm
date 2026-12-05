@@ -14,6 +14,7 @@ import { createRadioProvider } from '../lib/spotify-provider'
 import { useSpotifyWebPlayer } from '../lib/spotify-web-player'
 import { TowerMark } from './tower-mark'
 
+type SpotifyAccount = { configured: boolean; connected: boolean; recentEnabled: boolean; browserAuthorized: boolean }
 type StationValue = {
   content: Content
   now: number
@@ -26,6 +27,7 @@ type StationValue = {
   stop: () => void
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
   spotifyBrowser: Pick<ReturnType<typeof useSpotifyWebPlayer>, 'status' | 'deviceId' | 'error'>
+  spotifyAccount: SpotifyAccount
   enableSpotifyBrowser: () => void
   playSpotifyHere: (selection: RecentTrack[]) => Promise<void>
 }
@@ -51,7 +53,7 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
   const [error, setError] = useState('')
   const [dialog, setDialog] = useState<'spotify' | 'queue' | null>(null)
   const [expanded, setExpanded] = useState(false)
-  const [account, setAccount] = useState<{ configured: boolean; connected: boolean }>({ configured: false, connected: false })
+  const [account, setAccount] = useState<SpotifyAccount>({ configured: false, connected: false, recentEnabled: false, browserAuthorized: false })
   const [devices, setDevices] = useState<{ items?: SpotifyDevice[]; message?: string }>({})
   const modal = useRef<HTMLDialogElement>(null)
   const provider = useRef<{ audio: PlaybackProvider; kind: 'recorded' | 'radio' | 'editorial' } | null>(null)
@@ -139,10 +141,11 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
     stopLocal()
   }
 
-  const enableSpotifyBrowser = () => {
-    stopLocal()
-    spotify.connect(muted ? 0 : volume)
-  }
+  const { connect: connectSpotify } = spotify
+  const enableSpotifyBrowser = useCallback(() => {
+    const level = usePlayer.getState()
+    connectSpotify(level.muted ? 0 : level.volume)
+  }, [connectSpotify])
 
   async function playSpotifyHere(selection: RecentTrack[]) {
     const deviceId = spotify.deviceId
@@ -248,6 +251,11 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
     if (browserDeviceId) void setSpotifyVolume(level).catch(() => {})
   }, [browserDeviceId, muted, setSpotifyVolume, volume])
 
+  const spotifyPlaying = Boolean(spotify.state && !spotify.state.paused)
+  useEffect(() => {
+    if (spotifyPlaying && usePlayer.getState().playback.started !== null) stopLocal()
+  }, [spotifyPlaying, stopLocal])
+
   const queue = isLive ? radio?.next.map(item => item.track) ?? [] : playback.queue.slice(playback.index + 1)
   const spotifyMode = spotifyQueue !== null || spotify.state !== null
   const spotifyTrack = spotifyMode ? spotify.state : null
@@ -274,7 +282,7 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
   }
   const value: StationValue = {
     content, now, radio, playing: active, mode: spotifyMode ? 'SPOTIFY' : playback.mode, current: spotifyMode ? undefined : track,
-    toggle: toggleCurrent, returnLive, stop, playSelection, spotifyBrowser: spotify, enableSpotifyBrowser, playSpotifyHere,
+    toggle: toggleCurrent, returnLive, stop, playSelection, spotifyBrowser: spotify, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -285,7 +293,9 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
           const active = href === '/' ? pathname === '/' : pathname.startsWith(href)
           return <Link key={href} href={href} aria-current={active ? 'page' : undefined}>{label}</Link>
         })}</nav>
-        <button type="button" className="spotify-connect" onClick={() => setDialog('spotify')}><SpotifyMark /><span>{account.connected ? 'Spotify connected' : 'Connect Spotify'}</span></button>
+        {account.browserAuthorized
+          ? <Link className="spotify-connect" href="/recent"><SpotifyMark /><span>Spotify player</span></Link>
+          : <button type="button" className="spotify-connect" onClick={() => setDialog('spotify')}><SpotifyMark /><span>{account.connected ? (account.recentEnabled ? 'Finish Spotify setup' : 'Spotify connected') : 'Connect Spotify'}</span></button>}
       </div>
     </header>
     <main id="main" inert={expanded}>{children}</main>
@@ -327,14 +337,21 @@ export function Station({ content, entries, fallback, initialTime, sharedRadioEn
         <button className="icon-button modal-close" type="button" onClick={() => setDialog(null)} aria-label="Close"><X /></button>
         {dialog === 'spotify' ? <>
           <h2 id="modal-heading">Spotify</h2>
-          <p>The {stationName} live stream uses demo audio. Look for the official Spotify player in selected articles.</p>
-          <p><Link href="/recent" onClick={() => setDialog(null)}>Recent stream · Listen via Spotify Connect</Link></p>
+          {account.recentEnabled
+            ? <p>{account.connected && !account.browserAuthorized ? 'Your account is linked. Reconnect once to allow playback in the ADHD.FM player.' : 'Connect your Spotify Premium account to play your recent tracks in the ADHD.FM player.'}</p>
+            : <p>The {stationName} live stream uses demo audio. Look for the official Spotify player in selected articles.</p>}
+          {account.configured && (!account.connected || (account.recentEnabled && !account.browserAuthorized)) && (
+            <form action="/api/spotify/connect" method="get">
+              {account.recentEnabled && <input type="hidden" name="mode" value="recent" />}
+              <button className="solid-button" type="submit">{account.recentEnabled && account.connected ? 'Reconnect for playback' : 'Link my account'}</button>
+            </form>
+          )}
           {account.connected ? <>
             <button type="button" className="outline-button" onClick={loadDevices}>Show Spotify devices</button>
             {devices.message && <p role="status">{devices.message}</p>}
             {devices.items && (devices.items.length ? <ul className="queue-list">{devices.items.map((device, index) => <li key={device.id ?? index}><strong>{device.name}</strong><span>{device.is_restricted ? 'Restricted' : device.is_active ? 'Active' : 'Available'}</span></li>)}</ul> : <p>No Spotify Connect devices found.</p>)}
             <form action="/api/spotify/disconnect" method="post"><button className="solid-button" type="submit">Disconnect Spotify</button></form>
-          </> : account.configured ? <form action="/api/spotify/connect" method="get"><button className="solid-button" type="submit">Link my account</button></form> : <p className="muted">Account linking is unavailable in this configuration.</p>}
+          </> : !account.configured && <p className="muted">Account linking is unavailable in this configuration.</p>}
         </> : <>
           <h2 id="modal-heading">Play queue</h2>
           <p className="mono">{spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : isLive ? 'RADIO · SIMULATED LIVE' : `${playback.mode} · ${playback.context}`}</p>

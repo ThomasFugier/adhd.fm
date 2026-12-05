@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
-  checkSpotify, clearSpotify, finishSpotify, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
+  checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
   sessionCookie, spotifyConfig, spotifyDevices, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify, streamingScope,
 } from '../../../../lib/spotify-session'
 
@@ -25,7 +25,7 @@ function recentIsEnabledForOrigin(request: NextRequest, config: Config) {
 function spotifyError(error: unknown, fallback: string) {
   if (error instanceof SpotifyRequestError) {
     if (error.status === 401) return NextResponse.json({ error: 'Reconnect your Spotify account.' }, { status: 401, headers })
-    if (error.status === 403) return NextResponse.json({ error: 'Spotify declined the request. Check the permissions and the Premium subscription required for playback.' }, { status: 403, headers })
+    if (error.status === 403) return NextResponse.json({ error: 'Spotify declined the request. In Development Mode, check that this account is allowed in User Management. Playback also requires Premium.' }, { status: 403, headers })
     if (error.status === 404) return NextResponse.json({ error: 'Spotify could not find the requested item. To play your selection, open Spotify and refresh the device list.' }, { status: 404, headers })
     if (error.status === 429) {
       const delay = error.retryAfter && /^\d{1,9}$/.test(error.retryAfter) ? error.retryAfter : '30'
@@ -67,7 +67,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const cookie = request.cookies.get(sessionCookie)?.value
   if (action === 'status') {
     const result = config ? await checkSpotify(config, cookie).catch(() => null) : null
-    const response = NextResponse.json({ configured: Boolean(config), connected: Boolean(result) }, { headers })
+    const recentEnabled = Boolean(config && recentIsEnabledForOrigin(request, config))
+    const response = NextResponse.json({
+      configured: Boolean(config),
+      connected: Boolean(result),
+      recentEnabled,
+      browserAuthorized: recentEnabled && hasSpotifyBrowserScopes(result?.session.scopes),
+    }, { headers })
     if (config && result?.refreshed) saveSpotify(response, config, result.session)
     return response
   }

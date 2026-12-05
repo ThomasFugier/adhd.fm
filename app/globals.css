@@ -61,7 +61,7 @@ button { color: inherit }
 .masthead nav a { height: 100%; display: grid; align-items: center; position: relative; font: 500 .81rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; text-decoration: none }
 .masthead nav a[aria-current]::after { content: ''; position: absolute; bottom: 0; inset-inline: 0; height: 3px; background: var(--ink) }
 .masthead nav a:hover { text-decoration: underline }
-.spotify-connect { justify-self: end; padding: 7px 12px; background: transparent; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 680; min-height: 37px }
+.spotify-connect { justify-self: end; padding: 7px 12px; background: transparent; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 680; min-height: 37px; text-decoration: none }
 .spotify-connect:hover { border-color: var(--ink) }
 .site-footer { width: var(--page); margin: 56px auto 0; border-top: 1px solid var(--ink); display: flex; justify-content: space-between; gap: 12px; padding: 22px 0 30px; font: .78rem var(--mono) }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px }
@@ -96,9 +96,12 @@ progress { appearance: none; border: 0; background: var(--dark-line); border-rad
 progress::-webkit-progress-bar { background: var(--dark-line) }
 progress::-webkit-progress-value { background: var(--accent) }
 progress::-moz-progress-bar { background: var(--accent) }
-.listen-button { margin-top: 18px; min-height: 46px; min-width: 170px; background: var(--paper); color: var(--ink) }
+.stage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px }
+.listen-button { min-height: 46px; min-width: 170px; background: var(--paper); color: var(--ink) }
 .listen-button:hover:not(:disabled) { background: var(--accent) }
-.recent-radio-link { display: inline-flex; margin-left: 14px; align-items: center; font-size: .85rem }
+.listen-demo-button { min-width: 0; background: transparent; color: var(--paper); border-color: var(--dark-line) }
+.listen-demo-button:hover:not(:disabled) { background: var(--dark-line) }
+.recent-radio-link { font-size: .85rem }
 .show-strip { border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px 30px; padding: 12px 0 }
 .show-label { color: var(--muted); white-space: nowrap }
 .show-names { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
@@ -232,9 +235,6 @@ progress::-moz-progress-bar { background: var(--accent) }
   .player-tools { gap: 0 }
   .player-tools .icon-button { min-width: 33px }
   .player-album { display: none }
-}
-@media (max-width: 900px) {
-  .recent-radio-link { display: flex; width: fit-content; margin: 10px 0 0 }
 }
 @media (max-width: 740px) {
   :root { --page: calc(100% - 36px); --player-height: 70px }

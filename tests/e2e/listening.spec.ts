@@ -47,6 +47,19 @@ test('recent-stream demo shuffles and plays locally without changing the radio p
   await expect(player.getByRole('progressbar', { name: 'Live playback progress' })).toBeVisible()
 })
 
+test('a linked account without playback permission gets the Spotify playback consent flow', async ({ page }) => {
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: false },
+  }))
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Play your Spotify music' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Listen to live demo' })).toBeVisible()
+  await page.getByRole('button', { name: 'Finish Spotify setup' }).click()
+  const consent = page.locator('dialog form[action="/api/spotify/connect"]')
+  await expect(consent.locator('input[name="mode"]')).toHaveValue('recent')
+  await expect(consent.getByRole('button', { name: 'Reconnect for playback' })).toBeVisible()
+})
+
 test('public navigation fades the content into the site background while the player stays in place', async ({ page }) => {
   await page.addInitScript(() => {
     const animate = Element.prototype.animate
@@ -112,7 +125,7 @@ test('the radio artwork renders a deterministic still with reduced motion', asyn
 
 test('Spotify degrades to an informational dialog and the Studio remains gated', async ({ page, request }) => {
   const response = await request.get('/api/spotify/status')
-  expect(await response.json()).toEqual({ configured: false, connected: false })
+  expect(await response.json()).toEqual({ configured: false, connected: false, recentEnabled: false, browserAuthorized: false })
   await page.goto('/')
   await page.getByRole('button', { name: 'Connect Spotify' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()

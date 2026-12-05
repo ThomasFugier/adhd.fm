@@ -28,16 +28,16 @@ function play(cookie: string, from = origin, uris = [uri], siteOrigin = origin) 
   }), { params: Promise.resolve({ action: 'play-recent' }) })
 }
 
-async function connect(scope = recentScopes, expires = 3600, siteOrigin = origin) {
+async function connect(scope = recentScopes, expires = 3600, siteOrigin = origin, recent = true) {
   transport.mockResolvedValueOnce(Response.json({
     access_token: 'test-access', refresh_token: 'test-refresh', expires_in: expires, scope,
   }))
-  const redirect = await get('connect', '?mode=recent', '', siteOrigin)
+  const redirect = await get('connect', recent ? '?mode=recent' : '', '', siteOrigin)
   const authorization = new URL(redirect.headers.get('Location')!)
   const pending = redirect.cookies.get('ho_spotify_pkce')!
   const query = new URLSearchParams({ state: authorization.searchParams.get('state')!, code: 'test-code' })
   const result = await get('callback', `?${query}`, `${pending.name}=${pending.value}`, siteOrigin)
-  expect(result.headers.get('Location')).toBe(`${siteOrigin}/recent?spotify=connected`)
+  expect(result.headers.get('Location')).toBe(`${siteOrigin}${recent ? '/recent' : '/'}?spotify=connected`)
   const session = result.cookies.get('ho_spotify')!
   expect(Boolean(session.secure)).toBe(new URL(siteOrigin).protocol === 'https:')
   return `${session.name}=${session.value}`
@@ -76,6 +76,28 @@ describe('Mode récent privé', () => {
     vi.stubEnv('SPOTIFY_REDIRECT_URI', 'https://radio.example/api/spotify/callback')
     expect((await get('recent')).status).toBe(403)
     expect(transport).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes a connected account from one authorised for browser playback', async () => {
+    const basicSession = await connect('user-read-playback-state', 3600, origin, false)
+    const basic = await get('status', '', basicSession)
+    expect(await basic.json()).toEqual({
+      configured: true, connected: true, recentEnabled: true, browserAuthorized: false,
+    })
+    expect(basic.headers.get('Cache-Control')).toBe('no-store')
+
+    const recentSession = await connect()
+    expect(await (await get('status', '', recentSession)).json()).toEqual({
+      configured: true, connected: true, recentEnabled: true, browserAuthorized: true,
+    })
+    expect(await (await get('status', '', recentSession, 'https://preview.radio.example')).json()).toEqual({
+      configured: true, connected: true, recentEnabled: false, browserAuthorized: false,
+    })
+
+    vi.stubEnv('SPOTIFY_RECENT_MODE', 'false')
+    expect(await (await get('status', '', recentSession)).json()).toEqual({
+      configured: true, connected: true, recentEnabled: false, browserAuthorized: false,
+    })
   })
 
   it('accepts private Connect playback on the configured HTTPS site', async () => {

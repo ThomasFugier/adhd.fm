@@ -40,7 +40,7 @@ Le lecteur recharge la file chaque minute. Il rejoint le passage à son temps co
 
 Depuis la Radio, ouvrez **Recent stream**. La démo mélange les titres de la bibliothèque de démonstration et les enchaîne dans le lecteur.
 
-Pour tester avec un vrai compte, configurez l’application Spotify comme expliqué dans [la documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé) et activez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Dans **Recent stream**, associez votre compte Premium puis cliquez sur **Watch recent tracks**, **Enable Spotify in this browser** et **Play in the ADHD.FM player**. Le lecteur global reste actif entre les pages. Vous pouvez aussi envoyer la sélection vers un autre appareil. Le suivi prépare une nouvelle sélection toutes les deux minutes sans modifier la lecture en cours.
+Pour tester avec un vrai compte, configurez l’application Spotify comme expliqué dans [la documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé) et activez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Connectez un compte Premium depuis **Play your Spotify music** ou le menu Spotify. **Recent stream** charge les écoutes et prépare l’onglet. Cliquez sur **Play in the ADHD.FM player** pour lancer le son. Si le compte était déjà associé avec les permissions de base, utilisez d’abord **Reconnect for playback**. Le lecteur global reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours.
 
 ## Vérifier
 

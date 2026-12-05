@@ -16,6 +16,7 @@ const playbackStateScope = 'user-read-playback-state'
 export const recentScope = 'user-read-recently-played'
 export const playbackScope = 'user-modify-playback-state'
 export const streamingScope = 'streaming'
+const recentScopes = [playbackStateScope, recentScope, playbackScope, streamingScope]
 const loopbackHosts = ['127.0.0.1', '[::1]']
 
 export function spotifyConfig() {
@@ -31,6 +32,10 @@ type Config = NonNullable<ReturnType<typeof spotifyConfig>>
 
 export function recentSpotifyEnabled(config = spotifyConfig()) {
   return process.env.SPOTIFY_RECENT_MODE === 'true' && Boolean(config)
+}
+
+export function hasSpotifyBrowserScopes(scopes: readonly string[] = []) {
+  return recentScopes.every(scope => scopes.includes(scope))
 }
 
 export class SpotifyRequestError extends Error {
@@ -78,7 +83,7 @@ export function startSpotify(config: Config, recent = false) {
     client_id: config.id,
     response_type: 'code',
     redirect_uri: config.uri.href,
-    scope: recent ? [playbackStateScope, recentScope, playbackScope, streamingScope].join(' ') : playbackStateScope,
+    scope: recent ? recentScopes.join(' ') : playbackStateScope,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     state,
