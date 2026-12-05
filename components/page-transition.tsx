@@ -6,7 +6,6 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 
 type Navigate = (href: string, replace?: boolean, scroll?: boolean) => boolean
 const PageNavigation = createContext<Navigate | null>(null)
-const white = 0.94
 
 function reducedMotion() {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -16,7 +15,6 @@ export function PageTransition({ children }: { children: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const previous = useRef(pathname)
-  const overlay = useRef<HTMLDivElement>(null)
   const animation = useRef<Animation | null>(null)
   const timeout = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -29,9 +27,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
 
   const reveal = useCallback(() => {
     clear()
-    const layer = overlay.current
-    if (layer && typeof layer.animate === 'function' && !reducedMotion()) {
-      animation.current = layer.animate([{ opacity: white }, { opacity: 0 }], { duration: 105, easing: 'ease-out' })
+    const content = document.getElementById('main')
+    if (content && typeof content.animate === 'function' && !reducedMotion()) {
+      animation.current = content.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 105, easing: 'ease-out' })
     }
   }, [clear])
 
@@ -44,17 +42,17 @@ export function PageTransition({ children }: { children: ReactNode }) {
   useEffect(() => clear, [clear])
 
   const navigate: Navigate = (href, replace, scroll) => {
-    const layer = overlay.current
-    if (!layer || typeof layer.animate !== 'function' || reducedMotion()) return false
+    const content = document.getElementById('main')
+    if (!content || typeof content.animate !== 'function' || reducedMotion()) return false
     const to = new URL(href, window.location.href)
     if (to.origin !== window.location.origin || to.pathname === window.location.pathname || to.pathname === '/studio') return false
 
-    const opacity = getComputedStyle(layer).opacity
+    const opacity = getComputedStyle(content).opacity
     clear()
-    const cover = layer.animate([{ opacity }, { opacity: white }], { duration: 55, easing: 'ease-in', fill: 'forwards' })
-    animation.current = cover
-    void cover.finished.then(() => {
-      if (animation.current !== cover) return
+    const fade = content.animate([{ opacity }, { opacity: 0 }], { duration: 55, easing: 'ease-in', fill: 'forwards' })
+    animation.current = fade
+    void fade.finished.then(() => {
+      if (animation.current !== fade) return
       // Reveal even if a slow or interrupted navigation has not committed yet.
       timeout.current = setTimeout(reveal, 220)
       if (replace) router.replace(href, { scroll })
@@ -63,10 +61,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
     return true
   }
 
-  return <PageNavigation.Provider value={navigate}>
-    {children}
-    <div ref={overlay} className="page-fade" aria-hidden="true" />
-  </PageNavigation.Provider>
+  return <PageNavigation.Provider value={navigate}>{children}</PageNavigation.Provider>
 }
 
 type MotionLinkProps = Omit<ComponentProps<typeof Link>, 'href' | 'onNavigate'> & { href: string }

@@ -47,11 +47,11 @@ test('recent-stream demo shuffles and plays locally without changing the radio p
   await expect(player.getByRole('progressbar', { name: 'Live playback progress' })).toBeVisible()
 })
 
-test('public navigation fades through white while the player stays in place', async ({ page }) => {
+test('public navigation fades the content into the site background while the player stays in place', async ({ page }) => {
   await page.addInitScript(() => {
     const animate = Element.prototype.animate
     Element.prototype.animate = function (frames, options) {
-      if (this.classList.contains('page-fade')) {
+      if (this.id === 'main') {
         this.setAttribute('data-fade-' + (typeof options === 'object' ? options.duration : options), 'true')
       }
       return animate.call(this, frames, options)
@@ -62,21 +62,22 @@ test('public navigation fades through white while the player stays in place', as
   await page.getByRole('button', { name: 'Listen live' }).click()
   await page.getByRole('link', { name: 'Press', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
-  const fade = page.locator('.page-fade')
-  await expect(fade).toHaveAttribute('data-fade-55', 'true')
-  await expect(fade).toHaveAttribute('data-fade-105', 'true')
-  await expect(fade).toHaveCSS('background-color', 'rgb(255, 255, 255)')
-  await expect(fade).toHaveCSS('opacity', '0')
+  const content = page.locator('#main')
+  await expect(content).toHaveAttribute('data-fade-55', 'true')
+  await expect(content).toHaveAttribute('data-fade-105', 'true')
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+  await expect(page.locator('.page-fade')).toHaveCount(0)
+  await expect(content).toHaveCSS('opacity', '1')
   await expect(page.getByRole('region', { name: 'Global player' }).getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await fade.evaluate(element => {
+  await content.evaluate(element => {
     element.removeAttribute('data-fade-55')
     element.removeAttribute('data-fade-105')
   })
   await page.getByRole('link', { name: 'Magazine', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Magazine.' })).toBeVisible()
-  await expect(page.locator('.page-fade[data-fade-55], .page-fade[data-fade-105]')).toHaveCount(0)
+  await expect(page.locator('#main[data-fade-55], #main[data-fade-105]')).toHaveCount(0)
 })
 
 for (const width of [390, 800, 1440]) {
