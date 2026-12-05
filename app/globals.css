@@ -179,13 +179,10 @@ progress::-moz-progress-bar { background: var(--accent) }
   --focus: #3a60fc;
   position: fixed; inset: auto 0 0; z-index: 10; background: var(--dark); color: var(--paper); border-top: 1px solid #4e4c43;
 }
-body:has(> .radio-embed) { --player-height: 121px }
-.radio-embed-inner { width: min(100% - 8px, 600px); margin-inline: auto; padding-block: 4px }
-.radio-embed-tools { display: flex; align-items: center; gap: 8px; min-height: 32px; padding-inline: 4px }
-.radio-embed-tools button { width: 32px; min-width: 32px; min-height: 32px; height: 32px }
-.radio-embed-tools button:disabled { opacity: .5 }
-.radio-embed-tools .radio-embed-close { margin-left: auto }
-.radio-embed-hint { color: var(--dark-muted); font-size: .73rem; line-height: 1.15 }
+body:has(> .radio-embed):not(:has(.radio-page)) { padding-bottom: calc(var(--player-height) + 84px) }
+.radio-embed-widget { width: min(100% - 8px, 420px); margin-inline: auto; padding-bottom: 4px }
+.radio-embed-controls .radio-embed-close { justify-self: end }
+.radio-embed-controls .player-artist { white-space: normal; line-height: 1.18 }
 .radio-embed-frame { min-height: 80px }
 .radio-embed iframe { display: block; width: 100%; border: 0 }
 .player-live { --live-accent: var(--radio-neon); background: #23271b; border-top-color: var(--live-accent) }

@@ -1,7 +1,9 @@
 'use client'
 
-import { Pause, Play, X } from 'lucide-react'
+import { Pause, Play, Radio, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { stationName } from '../lib/content'
+import { TowerMark } from './tower-mark'
 
 type SpotifyEmbedController = {
   loadEntity: (url: string) => void
@@ -156,20 +158,32 @@ export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () =
     } else play(embed)
   }
 
-  return <div className="radio-embed-inner">
-    <div className="radio-embed-tools">
-      <button className="icon-button" type="button" disabled={status !== 'ready'} onClick={toggle} aria-label={playing ? 'Pause ADHD.FM' : 'Play ADHD.FM'}>
-        {playing ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-      </button>
-      <span className="radio-embed-hint" role="status">{status === 'loading' ? 'Loading Spotify…' : status === 'fallback' ? fallbackHint : hint}</span>
+  const message = status === 'loading' ? 'Loading Spotify…' : status === 'fallback' ? fallbackHint : hint
+  return <>
+    <div className="player-inner radio-embed-controls">
+      <div className="player-meta">
+        <div className="mini-art"><TowerMark size={25} /></div>
+        <div className="player-titles">
+          <div className="player-mode"><Radio size={12} />Radio playlist</div>
+          <div className="player-song">{stationName}</div>
+          <div className="player-artist" role="status">{message || 'Spotify'}</div>
+        </div>
+      </div>
+      <div className="player-core">
+        <button className="player-play" type="button" disabled={status !== 'ready'} onClick={toggle} aria-label={playing ? 'Pause ADHD.FM' : 'Play ADHD.FM'}>
+          {playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+        </button>
+      </div>
       <button className="icon-button radio-embed-close" type="button" onClick={onClose} aria-label="Close Spotify player"><X size={17} /></button>
     </div>
-    {status === 'fallback' ? <iframe
-      src={spotifyUrl(uri, 'embed/')}
-      title={frameTitle}
-      height={height}
-      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-      allowFullScreen
-    /> : <div className="radio-embed-frame" ref={host} />}
-  </div>
+    <div className="radio-embed-widget">
+      {status === 'fallback' ? <iframe
+        src={spotifyUrl(uri, 'embed/')}
+        title={frameTitle}
+        height={height}
+        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+        allowFullScreen
+      /> : <div className="radio-embed-frame" ref={host} />}
+    </div>
+  </>
 }
