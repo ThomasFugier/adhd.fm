@@ -8,7 +8,7 @@ import { stationName, type Content, type Track } from '../lib/content'
 import { RecordedPlaybackProvider, type PlaybackMode } from '../lib/playback'
 import { livePlayback, usePlayer } from '../lib/player-store'
 import { formatDuration } from '../lib/radio'
-import { resolveQueuedRadio, type BroadcastEntry } from '../lib/radio-queue'
+import { resolveQueuedRadio, scheduledSpotifySource, type BroadcastEntry } from '../lib/radio-queue'
 import type { RecentTrack } from '../lib/recent-selection'
 import { useSpotifyWebPlayer } from '../lib/spotify-web-player'
 import { TowerMark } from './tower-mark'
@@ -28,6 +28,7 @@ type StationValue = {
   markSpotifyDisconnected: () => void
   enableSpotifyBrowser: () => void
   playSpotifyHere: (selection: RecentTrack[]) => Promise<void>
+  joinScheduledListening: () => Promise<void>
   toggleSpotify: () => void
 }
 const StationContext = createContext<StationValue | null>(null)
@@ -139,9 +140,9 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     connectSpotify(level.muted ? 0 : level.volume)
   }, [connectSpotify])
 
-  async function playSpotifyHere(selection: RecentTrack[]) {
+  async function playSpotifyHere(selection: RecentTrack[], options?: { positionMs: number; album?: { uri: string; index: number }; expectedTitle?: string }) {
     const deviceId = spotify.deviceId
-    if (!deviceId || !selection.length) throw new Error('Enable the browser player and choose a selection first.')
+    if (!deviceId || (!selection.length && !options?.album)) throw new Error('Enable the browser player and choose a selection first.')
     const request = ++spotifyRequest.current
     const previousQueue = spotifyQueue
     const previousTrack = spotify.readPlayback()?.url
@@ -155,7 +156,10 @@ export function Station({ content, entries, fallback, initialTime, children }: {
       response = await fetch('/api/spotify/play-recent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ deviceId, uris: selection.map(item => item.uri) }),
+        body: JSON.stringify({
+          deviceId, positionMs: options?.positionMs,
+          ...(options?.album ? { album: options.album } : { uris: selection.map(item => item.uri) }),
+        }),
       })
     } catch (error) {
       if (request !== spotifyRequest.current) return
@@ -173,10 +177,33 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     const deadline = Date.now() + 10_000
     while (request === spotifyRequest.current) {
       const current = spotify.readPlayback()
-      if (current && !current.paused && (current.url !== previousTrack || selection.some(item => item.url === current.url))) return
+      if (current && !current.paused) {
+        const matches = options?.expectedTitle
+          ? current.title.toLowerCase() === options.expectedTitle.toLowerCase()
+          : current.url !== previousTrack || selection.some(item => item.url === current.url)
+        if (matches) return
+      }
       if (Date.now() >= deadline) throw new Error('Spotify did not start audio in this tab. Press Play again to retry.')
       await new Promise(resolve => window.setTimeout(resolve, 250))
     }
+  }
+
+  function joinScheduledListening() {
+    const time = Date.now()
+    const slot = resolveQueuedRadio(entries, fallback, time)
+    const source = slot && scheduledSpotifySource(slot.current)
+    if (!slot || !source) return Promise.reject(new Error('This slot is unavailable on Spotify.'))
+
+    const positionMs = time - slot.current.start
+    if (source.album) return playSpotifyHere([], { positionMs, album: source.album, expectedTitle: slot.current.track.title })
+
+    const selection: RecentTrack[] = []
+    for (const entry of [slot.current, ...slot.next]) {
+      const item = scheduledSpotifySource(entry)
+      if (!item?.uri || selection.some(track => track.uri === item.uri)) break
+      selection.push({ ...item, title: entry.track.title, artist: entry.track.artist, art: entry.track.art })
+    }
+    return playSpotifyHere(selection, { positionMs })
   }
 
   const returnLive = () => {
@@ -293,7 +320,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   }
   const value: StationValue = {
     content, now, radio, playing: active, mode: spotifyMode ? 'SPOTIFY' : playback.mode, current: spotifyMode ? undefined : track,
-    returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, toggleSpotify: toggleCurrent,
+    returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinScheduledListening, toggleSpotify: toggleCurrent,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -370,7 +397,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
         </> : <>
           <h2 id="modal-heading">{live ? 'Broadcast schedule' : 'Play queue'}</h2>
           <p className="mono">{spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : isLive ? (track ? 'RADIO · LIVE' : 'RADIO · OFF AIR') : `${playback.mode} · ${playback.context}`}</p>
-          {spotifyMode ? (spotifyQueue ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><span><strong>{item.title}</strong><br />{item.artist}</span><a href={item.url} aria-label={`Details for ${item.title} on Spotify`}>Spotify</a></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
+          {spotifyMode ? (spotifyQueue?.length ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><span><strong>{item.title}</strong><br />{item.artist}</span><a href={item.url} aria-label={`Details for ${item.title} on Spotify`}>Spotify</a></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
             {!queue.length && <p>{live ? 'No upcoming broadcasts.' : 'No more tracks in this queue.'}</p>}
             <ol className="queue-list">{queue.map((item, i) => <li key={`${item.id}:${i}`}><span><strong>{item.title}</strong><br />{item.artist}</span><time>{formatDuration(item.duration)}</time></li>)}</ol>
           </>}

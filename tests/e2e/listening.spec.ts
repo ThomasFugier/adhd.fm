@@ -126,6 +126,37 @@ test('recent tracks use the global ADHD.FM player and stay in the same tab', asy
   await expect(player.getByRole('button', { name: 'Next track' })).toHaveCount(0)
 })
 
+test('scheduled listening joins the current offset and remembers consent for the next visit', async ({ page }) => {
+  const confirmPlayback = await mockSpotifyTab(page)
+  await page.clock.setFixedTime(new Date(35_500))
+  const playbackRequests: unknown[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/api/spotify/play-recent')) playbackRequests.push(request.postDataJSON())
+  })
+  await page.goto('/')
+  const join = page.getByRole('button', { name: 'Join & remember' })
+  await expect(join).toBeEnabled()
+  expect(playbackRequests).toHaveLength(0)
+  const first = page.waitForRequest('**/api/spotify/play-recent')
+  await join.click()
+  const expected = { deviceId: 'adhd-fm-tab', album: { uri: 'spotify:album:10v912xgTZbjAtYfyKWJCS', index: 0 }, positionMs: 35_500 }
+  expect((await first).postDataJSON()).toEqual(expected)
+
+  const confirmHighway = () => confirmPlayback({ uri: 'spotify:track:2zYzyRzz6pRmhPzyfMEC8s', name: 'Highway to Hell', artist: 'AC/DC' })
+  await confirmHighway()
+  const player = page.getByRole('region', { name: 'Global player' })
+  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
+
+  const next = page.waitForRequest('**/api/spotify/play-recent')
+  await page.reload()
+  expect((await next).postDataJSON()).toEqual(expected)
+  await confirmHighway()
+  await page.getByRole('button', { name: 'Turn off auto-join' }).click()
+  await page.reload()
+  await expect(join).toBeEnabled()
+  expect(playbackRequests).toHaveLength(2)
+})
+
 test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
   await page.goto('/magazine')
@@ -175,7 +206,8 @@ test('a linked account without playback permission gets the Spotify playback con
   await page.goto('/')
   await expect(page.getByRole('link', { name: 'Play your Spotify music' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Listen to live demo' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Finish Spotify setup' }).click()
+  await expect(page.getByRole('main').locator('input[name="returnTo"]')).toHaveValue('/')
+  await page.getByRole('banner').getByRole('button', { name: 'Finish Spotify setup' }).click()
   const consent = page.locator('dialog form[action="/api/spotify/connect"]')
   await expect(consent.locator('input[name="mode"]')).toHaveValue('recent')
   await expect(consent.getByRole('button', { name: 'Reconnect for playback' })).toBeVisible()

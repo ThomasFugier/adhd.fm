@@ -14,7 +14,10 @@ const audioUrl = z.string().max(2000).refine(value => {
 })
 const daySchema = z.strictObject({
   startsAt: dateTime,
-  items: z.array(z.strictObject({ trackId: identifier, showId: identifier, startsAt: dateTime.optional(), audioUrl: audioUrl.optional() })).min(1).max(2000),
+  items: z.array(z.strictObject({
+    trackId: identifier, showId: identifier, startsAt: dateTime.optional(), audioUrl: audioUrl.optional(),
+    spotifyUri: z.string().regex(/^spotify:track:[A-Za-z0-9]{22}$/).optional(),
+  })).min(1).max(2000),
 })
 
 function directory() {
@@ -37,7 +40,12 @@ export function compileDay(value: unknown, content: Pick<Content, 'tracks' | 'sh
     const start = item.startsAt ? Date.parse(item.startsAt) : cursor
     if (start < cursor) throw new Error('A slot overlaps the previous slot or starts before the file’s start time.')
     cursor = start + track.duration * 1000
-    return { start, end: cursor, track: item.audioUrl ? { ...track, audioUrl: item.audioUrl } : track, show }
+    return {
+      start, end: cursor, show,
+      track: item.audioUrl || item.spotifyUri
+        ? { ...track, audioUrl: item.audioUrl ?? track.audioUrl, spotifyUri: item.spotifyUri ?? track.spotifyUri }
+        : track,
+    }
   })
 }
 

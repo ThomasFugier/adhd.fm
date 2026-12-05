@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { demoContent } from './content'
-import { resolveQueuedRadio } from './radio-queue'
+import { fallbackSpotifyAlbum, resolveQueuedRadio, scheduledSpotifySource } from './radio-queue'
 import { compileDay, fallbackAlbum, publishRadioDay, readRadioQueue } from './radio-queue-files'
 
 const startsAt = '2027-01-15T20:00:00+01:00'
@@ -44,6 +44,8 @@ describe('File de diffusion', () => {
     expect(resolveQueuedRadio([], fallback, 0)?.current.track.title).toBe('Highway to Hell')
     expect(resolveQueuedRadio([], fallback, runtime - 1)?.current.track.title).toBe('Night Prowler')
     expect(resolveQueuedRadio([], fallback, runtime)?.current.track.title).toBe('Highway to Hell')
+    const last = resolveQueuedRadio([], fallback, runtime - 1)!.current
+    expect(scheduledSpotifySource(last)).toEqual({ album: { uri: fallbackSpotifyAlbum, index: 9 } })
   })
 
   it('valide les références, le fuseau, le overlapsment et les sources audio', () => {
@@ -52,6 +54,10 @@ describe('File de diffusion', () => {
     expect(() => compileDay({ ...day, items: [day.items[0], { ...day.items[1], startsAt }] }, demoContent)).toThrow(/overlaps/)
     expect(() => compileDay({ ...day, items: [{ ...day.items[0], audioUrl: '//example.net/song.mp3' }] }, demoContent)).toThrow()
     expect(compileDay({ ...day, items: [{ ...day.items[0], audioUrl: '/audio/title.mp3' }] }, demoContent)[0].track.audioUrl).toBe('/audio/title.mp3')
+    const spotifyUri = 'spotify:track:2zYzyRzz6pRmhPzyfMEC8s'
+    const slot = compileDay({ ...day, items: [{ ...day.items[0], spotifyUri }] }, demoContent)[0]
+    expect(scheduledSpotifySource(slot)).toEqual({ uri: spotifyUri, url: 'https://open.spotify.com/track/2zYzyRzz6pRmhPzyfMEC8s' })
+    expect(() => compileDay({ ...day, items: [{ ...day.items[0], spotifyUri: 'spotify:track:invalid' }] }, demoContent)).toThrow()
   })
 
   it('recharge la file locale, signale les fichiers invalides et protège les créneaux existants', () => {

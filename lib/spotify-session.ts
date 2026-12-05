@@ -8,8 +8,8 @@ const tokensSchema = z.object({
   scope: z.string().optional(),
 })
 const sessionSchema = z.object({ access: z.string(), refresh: z.string(), expires: z.number(), scopes: z.array(z.string()).optional() })
-const articlePath = z.string().regex(/^\/(?:press|magazine)\/[a-z0-9-]+$/).max(200)
-const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional(), returnTo: articlePath.optional() })
+const listeningPath = z.string().regex(/^\/(?:(?:press|magazine)\/[a-z0-9-]+)?$/).max(200)
+const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional(), returnTo: listeningPath.optional() })
 type Session = z.infer<typeof sessionSchema>
 export const sessionCookie = 'ho_spotify'
 const pendingCookie = 'ho_spotify_pkce'
@@ -91,7 +91,7 @@ export function startSpotify(config: Config, recent = false, next?: string | nul
   }).toString()
   if (recent) authorization.searchParams.set('show_dialog', 'true')
   const response = NextResponse.redirect(authorization, { status: 303, headers: { 'Cache-Control': 'no-store' } })
-  const returnTo = recent ? articlePath.safeParse(next).data : undefined
+  const returnTo = recent ? listeningPath.safeParse(next).data : undefined
   response.cookies.set(pendingCookie, seal({ verifier, state, recent, returnTo, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
   return response
 }
@@ -182,12 +182,16 @@ export async function spotifyRecentlyPlayed(session: Session) {
   })
 }
 
-export async function spotifyPlaySelection(session: Session, uris: string[], deviceId: string) {
+export async function spotifyPlaySelection(
+  session: Session,
+  deviceId: string,
+  selection: ({ uris: string[] } | { context_uri: string; offset: { position: number } }) & { position_ms?: number },
+) {
   const params = new URLSearchParams({ device_id: deviceId })
   await spotifyPlayer(session, `play?${params}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uris }),
+    body: JSON.stringify(selection),
   })
 }
 

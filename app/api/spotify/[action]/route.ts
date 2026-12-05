@@ -7,10 +7,20 @@ import {
 
 export const dynamic = 'force-dynamic'
 const headers = { 'Cache-Control': 'no-store' }
-const playback = z.strictObject({
-  uris: z.array(z.string().regex(/^spotify:track:[A-Za-z0-9]{22}$/)).min(1).max(50).refine(uris => new Set(uris).size === uris.length),
+const playbackTarget = {
   deviceId: z.string().trim().min(1).max(256),
-})
+  positionMs: z.number().int().min(0).max(86_400_000).optional(),
+}
+const playback = z.union([
+  z.strictObject({
+    ...playbackTarget,
+    uris: z.array(z.string().regex(/^spotify:track:[A-Za-z0-9]{22}$/)).min(1).max(50).refine(uris => new Set(uris).size === uris.length),
+  }),
+  z.strictObject({
+    ...playbackTarget,
+    album: z.strictObject({ uri: z.string().regex(/^spotify:album:[A-Za-z0-9]{22}$/), index: z.number().int().min(0).max(999) }),
+  }),
+])
 
 type Config = NonNullable<ReturnType<typeof spotifyConfig>>
 type Connection = NonNullable<Awaited<ReturnType<typeof checkSpotify>>>
@@ -104,7 +114,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const parsed = playback.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Invalid selection or device.' }, { status: 400, headers })
   return privateSpotify(request, config, [recentScope, playbackScope, streamingScope], 'Spotify playback is temporarily unavailable.', async session => {
-    await spotifyPlaySelection(session, parsed.data.uris, parsed.data.deviceId)
+    const { deviceId, positionMs } = parsed.data
+    const selection = 'uris' in parsed.data
+      ? { uris: parsed.data.uris }
+      : { context_uri: parsed.data.album.uri, offset: { position: parsed.data.album.index } }
+    await spotifyPlaySelection(session, deviceId, { ...selection, position_ms: positionMs })
     return { ok: true }
   })
 }

@@ -1,6 +1,18 @@
 import { stationName, type Show, type Track } from './content'
+import { spotifyItem } from './playback'
 
 export type BroadcastEntry = { start: number; end: number; track: Track; show: Show }
+export const fallbackSpotifyAlbum = 'spotify:album:10v912xgTZbjAtYfyKWJCS'
+
+export function scheduledSpotifySource(entry: BroadcastEntry) {
+  const { track, show } = entry
+  const item = spotifyItem(track.spotifyUri)
+  if (item?.kind === 'track') {
+    return { uri: `spotify:track:${item.id}`, url: `https://open.spotify.com/track/${item.id}` }
+  }
+  const number = show.id === 'fallback' && /^fallback-acdc-(0[1-9]|10)$/.exec(track.id)
+  if (number) return { album: { uri: fallbackSpotifyAlbum, index: Number(number[1]) - 1 } }
+}
 const fallbackShow: Show = {
   id: 'fallback', title: 'Backup relay', host: stationName,
   description: 'Highway to Hell in album order until the next scheduled track.',

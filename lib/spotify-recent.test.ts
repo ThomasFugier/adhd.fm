@@ -20,11 +20,15 @@ function get(action: string, search = '', cookie = '', siteOrigin = origin) {
 }
 
 function play(cookie: string, from = origin, uris = [uri], siteOrigin = origin, deviceId: string | null = 'browser-device') {
+  return postPlayback(cookie, { uris, ...(deviceId === null ? {} : { deviceId }) }, from, siteOrigin)
+}
+
+function postPlayback(cookie: string, body: object, from = origin, siteOrigin = origin) {
   const host = new URL(siteOrigin).host
   return POST(new NextRequest(`${siteOrigin}/api/spotify/play-recent`, {
     method: 'POST',
     headers: { cookie, host, origin: from, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uris, ...(deviceId === null ? {} : { deviceId }) }),
+    body: JSON.stringify(body),
   }), { params: Promise.resolve({ action: 'play-recent' }) })
 }
 
@@ -39,7 +43,7 @@ async function connect(scope = recentScopes, expires = 3600, siteOrigin = origin
   const pending = redirect.cookies.get('ho_spotify_pkce')!
   const query = new URLSearchParams({ state: authorization.searchParams.get('state')!, code: 'test-code' })
   const result = await get('callback', `?${query}`, `${pending.name}=${pending.value}`, siteOrigin)
-  const expectedPath = recent ? (returnTo?.startsWith('/magazine/') ? returnTo : '/recent') : '/'
+  const expectedPath = recent ? (returnTo === '/' || returnTo?.startsWith('/magazine/') ? returnTo : '/recent') : '/'
   expect(result.headers.get('Location')).toBe(`${siteOrigin}${expectedPath}?spotify=connected`)
   const session = result.cookies.get('ho_spotify')!
   expect(Boolean(session.secure)).toBe(new URL(siteOrigin).protocol === 'https:')
@@ -61,9 +65,27 @@ afterEach(() => {
 })
 
 describe('Mode récent privé', () => {
-  it('returns to the article after connecting and rejects an external destination', async () => {
+  it('returns to the requested radio or article page and rejects an external destination', async () => {
     await connect(recentScopes, 3600, origin, true, '/magazine/acdc-two-riffs')
+    await connect(recentScopes, 3600, origin, true, '/')
     await connect(recentScopes, 3600, origin, true, '//open.spotify.com/track/example')
+  })
+
+  it('starts programmed tracks and the fallback album at the supplied position', async () => {
+    const session = await connect()
+    const deviceId = 'adhd-fm-tab'
+    const album = { uri: 'spotify:album:10v912xgTZbjAtYfyKWJCS', index: 3 }
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect((await postPlayback(session, { deviceId, uris: [uri], positionMs: 12500 })).ok).toBe(true)
+    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/play?device_id=adhd-fm-tab', expect.objectContaining({
+      body: JSON.stringify({ uris: [uri], position_ms: 12500 }),
+    }))
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect((await postPlayback(session, { deviceId, album, positionMs: 25500 })).ok).toBe(true)
+    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/play?device_id=adhd-fm-tab', expect.objectContaining({
+      body: JSON.stringify({ context_uri: album.uri, offset: { position: 3 }, position_ms: 25500 }),
+    }))
+    expect((await postPlayback(session, { deviceId, album, positionMs: -1 })).status).toBe(400)
   })
 
   it('demande les scopes étendus uniquement depuis la connexion récente', async () => {
