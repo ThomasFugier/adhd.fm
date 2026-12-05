@@ -109,7 +109,7 @@ export function RecentStream({ oauthResult }: { oauthResult?: string }) {
     setTransfer({ busy: true, message: 'Starting Spotify in the ADHD.FM player…' })
     try {
       await playSpotifyHere(tracks)
-      setTransfer({ busy: false, message: 'Selection sent to the ADHD.FM player.' })
+      setTransfer({ busy: false, message: '' })
     } catch (error) {
       setTransfer({ busy: false, message: error instanceof Error ? error.message : 'Could not start Spotify in this browser.' })
     }
@@ -155,11 +155,11 @@ export function RecentStream({ oauthResult }: { oauthResult?: string }) {
               <button className="outline-button" type="button" onClick={() => setTracks(items => shuffleRecent(items, track => track.uri, items[0]?.uri))} disabled={tracks.length < 2 || transfer.busy}>Shuffle again</button>
             </div>
             <ol className="recent-tracks">
-              {tracks.map(track => <li key={track.uri}><a href={track.url} target="_blank" rel="noreferrer">
+              {tracks.map(track => <li key={track.uri}>
                 {track.art && <Artwork src={track.art} />}
                 <span><strong>{track.title}</strong><br />{track.artist}</span>
-                <span className="recent-provider"><Artwork src="https://open.spotify.com/favicon.ico" /> Spotify</span>
-              </a></li>)}
+                <a className="recent-provider" href={track.url} aria-label={`Details for ${track.title} on Spotify`}><Artwork src="https://open.spotify.com/favicon.ico" /> Spotify</a>
+              </li>)}
             </ol>
           </>}
         </> : spotifyAccount.checked && spotifyAccount.configured && <p className="recent-status">Recent stream is unavailable on this URL.</p>}

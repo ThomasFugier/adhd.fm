@@ -137,6 +137,7 @@ test('the AC/DC article plays either song in the shared player while the article
     ['Back in Black', '08mG3Y1vljYA6bvDt4Wqkj'],
   ]) {
     const card = page.getByRole('region', { name: title, exact: true })
+    await expect(card.getByRole('link', { name: 'Track details on Spotify' })).not.toHaveAttribute('target', '_blank')
     const uri = `spotify:track:${id}`
     const request = page.waitForRequest('**/api/spotify/play-recent')
     await card.getByRole('button', { name: `Play ${title}` }).click()
@@ -148,6 +149,22 @@ test('the AC/DC article plays either song in the shared player while the article
   await page.getByRole('button', { name: 'Pause Back in Black' }).click()
   await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
   await expect(page).toHaveURL(/\/magazine\/acdc-two-riffs$/)
+  await expect(page.locator('a[target="_blank"]')).toHaveCount(0)
+  expect(page.context().pages()).toHaveLength(1)
+})
+
+test('an accepted Spotify request without browser audio offers a retry', async ({ page }) => {
+  await mockSpotifyTab(page)
+  await page.clock.install()
+  await page.goto('/magazine/acdc-two-riffs')
+  const card = page.getByRole('region', { name: 'Highway to Hell', exact: true })
+  const response = page.waitForResponse('**/api/spotify/play-recent')
+  await card.getByRole('button', { name: 'Play Highway to Hell' }).click()
+  expect((await response).ok()).toBe(true)
+  await page.clock.runFor(250)
+  await page.clock.fastForward(10_000)
+  await expect(card.getByRole('status')).toContainText('Spotify did not start audio in this tab')
+  await expect(card.getByRole('button', { name: 'Play Highway to Hell' })).toBeEnabled()
   expect(page.context().pages()).toHaveLength(1)
 })
 

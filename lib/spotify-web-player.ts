@@ -77,6 +77,7 @@ type BrowserPlayerState = {
 type Connection = {
   abort: AbortController
   player?: SpotifyPlayer
+  playback?: SpotifyWebPlayback
   timeout?: ReturnType<typeof setTimeout>
 }
 
@@ -225,10 +226,13 @@ export function useSpotifyWebPlayer() {
         })
         player.addListener('not_ready', () => fail('Spotify disconnected from this browser. Reconnect to continue.'))
         player.addListener('player_state_changed', playback => {
-          if (!signal.aborted) setSnapshot(previous => ({
+          if (signal.aborted) return
+          const state = playback ? normalizeState(playback) : null
+          current.playback = state ?? undefined
+          setSnapshot(previous => ({
             ...previous,
-            error: playback && !playback.paused ? '' : previous.error,
-            state: playback && normalizeState(playback),
+            error: state && !state.paused ? '' : previous.error,
+            state,
           }))
         })
         player.addListener('initialization_error', () => fail('This browser does not support protected Spotify audio.'))
@@ -254,6 +258,7 @@ export function useSpotifyWebPlayer() {
     }
 
     return {
+      readPlayback: () => connection.current?.playback,
       activate: () => invoke(player => player.activateElement()),
       pause: () => invoke(player => player.pause()),
       toggle: () => invoke(player => player.togglePlay()),

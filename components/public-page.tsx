@@ -14,9 +14,9 @@ import { TowerMark } from './tower-mark'
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/Paris' })
 const timeOf = (time: number) => broadcastTime.format(time)
 
-export function PublicPage({ section, articles = [], article }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article }) {
+export function PublicPage({ section, articles = [], article, oauthResult }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string }) {
   if (section === 'radio') return <RadioPage />
-  if (article) return <ArticlePage key={article.slug} article={article} articles={articles} />
+  if (article) return <ArticlePage key={article.slug} article={article} articles={articles} oauthResult={oauthResult} />
   return <EditorialIndex key={section} section={section} articles={articles} />
 }
 
@@ -117,7 +117,7 @@ function MagazineArtwork({ slug, animated = false }: { slug: string; animated?: 
   return <GraphicArtwork config={graphic} animated={animated} />
 }
 
-function ArticlePage({ article, articles }: { article: Article; articles: Article[] }) {
+function ArticlePage({ article, articles, oauthResult }: { article: Article; articles: Article[]; oauthResult?: string }) {
   const { spotifyAccount, enableSpotifyBrowser } = useStation()
   const hasSpotifyTracks = article.blocks.some(block => block.type === 'embed' && spotifyItem(block.url)?.kind === 'track')
   useEffect(() => {
@@ -134,7 +134,8 @@ function ArticlePage({ article, articles }: { article: Article; articles: Articl
       <Artwork src={article.art} />
     </figure>
     <div className="article-body">
-      {article.blocks.map((block, index) => <ArticleBlock key={index} block={block} context={article.title} />)}
+      {hasSpotifyTracks && (oauthResult === 'refused' || oauthResult === 'error') && <p role="status">Spotify connection was interrupted. Try connecting again from either track.</p>}
+      {article.blocks.map((block, index) => <ArticleBlock key={index} block={block} context={article.title} articlePath={`/${article.section}/${article.slug}`} />)}
       {article.tags.length > 0 && <ul className="tags" aria-label="Tags">{article.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
       <p className="article-demo">Demo content from {stationName}.</p>
     </div>
@@ -142,7 +143,7 @@ function ArticlePage({ article, articles }: { article: Article; articles: Articl
   </article>
 }
 
-function ArticleBlock({ block, context }: { block: Block; context: string }) {
+function ArticleBlock({ block, context, articlePath }: { block: Block; context: string; articlePath: string }) {
   const { content, playSelection } = useStation()
   const { type, text, title, url, images, trackIds, seconds } = block
   const tracks = (trackIds ?? []).flatMap(id => content.tracks.find(track => track.id === id) ?? [])
@@ -155,12 +156,12 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   if (type === 'image') return <figure className="body-photo"><Artwork src={url ?? ''} alt={title ?? ''} />{text && <figcaption>{text}</figcaption>}</figure>
   if (type === 'gallery') return <figure className="article-gallery">{images?.map((image, index) => <Artwork key={index} src={image} alt={title ?? ''} />)}{title && <figcaption>{title}</figcaption>}</figure>
   if (type === 'video' && url) return <figure className="body-photo"><video src={url} controls preload="none" aria-label={title ?? 'Video'}><track kind="captions" /></video>{title && <figcaption>{title}</figcaption>}</figure>
-  if (type === 'link' && url) return <p><a href={url} target="_blank" rel="noreferrer">{title || text || url} <ArrowUpRight size={14} /></a></p>
+  if (type === 'link' && url) return <p><a href={url}>{title || text || url} <ArrowUpRight size={14} /></a></p>
   if (type === 'artist') return <aside className="analysis"><p className="section-label">ARTIST</p><h2>{title || first?.artist}</h2>{text && <p>{text}</p>}</aside>
   if (type === 'embed') {
     const spotify = spotifyItem(url)
     if (spotify?.kind === 'track') {
-      return <ArticleSpotifyTrack id={spotify.id} title={title || 'Spotify track'} artist={text || ''} />
+      return <ArticleSpotifyTrack id={spotify.id} title={title || 'Spotify track'} artist={text || ''} articlePath={articlePath} />
     }
     return <aside className="analysis">{title && <h2>{title}</h2>}<p>Audio unavailable</p></aside>
   }
@@ -185,7 +186,7 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   </div>
 }
 
-function ArticleSpotifyTrack({ id, title, artist }: { id: string; title: string; artist: string }) {
+function ArticleSpotifyTrack({ id, title, artist, articlePath }: { id: string; title: string; artist: string; articlePath: string }) {
   const { spotifyAccount, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere, toggleSpotify } = useStation()
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
@@ -210,16 +211,21 @@ function ArticleSpotifyTrack({ id, title, artist }: { id: string; title: string;
 
   return <section className="listening-block article-spotify-track" aria-label={title}>
     <div>
-      <a className="section-label" href={url} target="_blank" rel="noreferrer">Spotify <ArrowUpRight size={12} /></a>
       <strong>{title}</strong>
       {artist && <p>{artist}</p>}
+      <a className="section-label" href={url}>Track details on Spotify <ArrowUpRight size={12} /></a>
     </div>
     {!spotifyAccount.checked ? <span className="section-label">Checking Spotify…</span>
       : !spotifyAccount.recentEnabled ? <span className="section-label">Spotify unavailable</span>
-      : !spotifyAccount.browserAuthorized ? <Link className="outline-button" href="/recent">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</Link>
-      : <button type="button" className="player-play" disabled={starting || spotifyBrowser.status === 'connecting'} onClick={play}
+      : !spotifyAccount.browserAuthorized ? <form action="/api/spotify/connect" method="get">
+          <input type="hidden" name="mode" value="recent" />
+          <input type="hidden" name="returnTo" value={articlePath} />
+          <button type="submit" className="outline-button">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
+        </form>
+      : <button type="button" className="outline-button article-spotify-play" disabled={starting || spotifyBrowser.status === 'connecting'} onClick={play}
           aria-label={starting ? `Starting ${title}` : spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player' : !ready ? 'Enable the ADHD.FM player' : `${playing ? 'Pause' : 'Play'} ${title}`}>
-          {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+          {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+          {starting || spotifyBrowser.status === 'connecting' ? 'Starting…' : !ready ? 'Enable player' : playing ? 'Pause' : 'Play here'}
         </button>}
     {(error || spotifyBrowser.error) && <p className="article-spotify-message" role="status">{error || spotifyBrowser.error}</p>}
   </section>

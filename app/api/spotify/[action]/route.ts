@@ -81,7 +81,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (action === 'connect') {
     const recent = request.nextUrl.searchParams.get('mode') === 'recent'
     if (recent && !recentIsEnabledForOrigin(request, config)) return NextResponse.json({ error: 'Recent stream is disabled or this URL does not match the Spotify callback origin.' }, { status: 403, headers })
-    return startSpotify(config, recent)
+    return startSpotify(config, recent, request.nextUrl.searchParams.get('returnTo'))
   }
   if (action === 'callback') return finishSpotify(config, request.nextUrl.searchParams, request.cookies.get('ho_spotify_pkce')?.value)
   if (action === 'recent') {

@@ -11,9 +11,7 @@
 .recent-list-heading { justify-content: space-between; align-items: center }
 .recent-list-heading .outline-button { min-height: 38px; padding: 5px 12px; font-size: .86rem }
 .recent-tracks { padding: 0; list-style: none; margin-block: 12px; border-top: 1px solid var(--line) }
-.recent-tracks li { border-bottom: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; font-size: .9rem }
-.recent-tracks a { display: flex; align-items: center; gap: 10px; text-decoration: none }
-.recent-tracks a:hover strong { text-decoration: underline }
+.recent-tracks li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; font-size: .9rem }
 .recent-tracks img { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain }
 .recent-provider { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: .75rem var(--mono); white-space: nowrap }
 .recent-provider img { width: 14px; height: 14px; flex-basis: 14px }

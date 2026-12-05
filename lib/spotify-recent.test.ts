@@ -28,16 +28,19 @@ function play(cookie: string, from = origin, uris = [uri], siteOrigin = origin, 
   }), { params: Promise.resolve({ action: 'play-recent' }) })
 }
 
-async function connect(scope = recentScopes, expires = 3600, siteOrigin = origin, recent = true) {
+async function connect(scope = recentScopes, expires = 3600, siteOrigin = origin, recent = true, returnTo?: string) {
   transport.mockResolvedValueOnce(Response.json({
     access_token: 'test-access', refresh_token: 'test-refresh', expires_in: expires, scope,
   }))
-  const redirect = await get('connect', recent ? '?mode=recent' : '', '', siteOrigin)
+  const search = new URLSearchParams(recent ? { mode: 'recent' } : undefined)
+  if (returnTo) search.set('returnTo', returnTo)
+  const redirect = await get('connect', `?${search}`, '', siteOrigin)
   const authorization = new URL(redirect.headers.get('Location')!)
   const pending = redirect.cookies.get('ho_spotify_pkce')!
   const query = new URLSearchParams({ state: authorization.searchParams.get('state')!, code: 'test-code' })
   const result = await get('callback', `?${query}`, `${pending.name}=${pending.value}`, siteOrigin)
-  expect(result.headers.get('Location')).toBe(`${siteOrigin}${recent ? '/recent' : '/'}?spotify=connected`)
+  const expectedPath = recent ? (returnTo?.startsWith('/magazine/') ? returnTo : '/recent') : '/'
+  expect(result.headers.get('Location')).toBe(`${siteOrigin}${expectedPath}?spotify=connected`)
   const session = result.cookies.get('ho_spotify')!
   expect(Boolean(session.secure)).toBe(new URL(siteOrigin).protocol === 'https:')
   return `${session.name}=${session.value}`
@@ -58,6 +61,11 @@ afterEach(() => {
 })
 
 describe('Mode récent privé', () => {
+  it('returns to the article after connecting and rejects an external destination', async () => {
+    await connect(recentScopes, 3600, origin, true, '/magazine/acdc-two-riffs')
+    await connect(recentScopes, 3600, origin, true, '//open.spotify.com/track/example')
+  })
+
   it('demande les scopes étendus uniquement depuis la connexion récente', async () => {
     const regular = new URL((await get('connect')).headers.get('Location')!)
     const recent = new URL((await get('connect', '?mode=recent')).headers.get('Location')!)

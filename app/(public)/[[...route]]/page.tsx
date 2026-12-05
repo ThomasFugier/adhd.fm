@@ -17,5 +17,6 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const articles = readContent().articles.filter(article => article.section === section).sort((a, b) => b.date.localeCompare(a.date))
   const article = slug ? articles.find(item => item.slug === slug) : undefined
   if (slug && !article) notFound()
-  return <PublicPage section={section} articles={articles} article={article} />
+  const { spotify } = article ? await searchParams : {}
+  return <PublicPage section={section} articles={articles} article={article} oauthResult={typeof spotify === 'string' ? spotify : undefined} />
 }

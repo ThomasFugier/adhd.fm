@@ -8,7 +8,8 @@ const tokensSchema = z.object({
   scope: z.string().optional(),
 })
 const sessionSchema = z.object({ access: z.string(), refresh: z.string(), expires: z.number(), scopes: z.array(z.string()).optional() })
-const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional() })
+const articlePath = z.string().regex(/^\/(?:press|magazine)\/[a-z0-9-]+$/).max(200)
+const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional(), returnTo: articlePath.optional() })
 type Session = z.infer<typeof sessionSchema>
 export const sessionCookie = 'ho_spotify'
 const pendingCookie = 'ho_spotify_pkce'
@@ -69,13 +70,13 @@ function cookieOptions(config: Config, maxAge: number) {
   return { path: '/api/spotify', httpOnly: true, sameSite: 'lax' as const, secure: config.uri.protocol === 'https:', maxAge }
 }
 
-function redirectHome(config: Config, result: string, recent = false) {
-  const url = new URL(recent ? '/recent' : '/', config.uri)
+function redirectHome(config: Config, result: string, recent = false, returnTo?: string) {
+  const url = new URL(returnTo ?? (recent ? '/recent' : '/'), config.uri)
   url.searchParams.set('spotify', result)
   return NextResponse.redirect(url, { status: 303, headers: { 'Cache-Control': 'no-store' } })
 }
 
-export function startSpotify(config: Config, recent = false) {
+export function startSpotify(config: Config, recent = false, next?: string | null) {
   const state = randomBytes(32).toString('base64url')
   const verifier = randomBytes(48).toString('base64url')
   const authorization = new URL('https://accounts.spotify.com/authorize')
@@ -90,7 +91,8 @@ export function startSpotify(config: Config, recent = false) {
   }).toString()
   if (recent) authorization.searchParams.set('show_dialog', 'true')
   const response = NextResponse.redirect(authorization, { status: 303, headers: { 'Cache-Control': 'no-store' } })
-  response.cookies.set(pendingCookie, seal({ verifier, state, recent, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
+  const returnTo = recent ? articlePath.safeParse(next).data : undefined
+  response.cookies.set(pendingCookie, seal({ verifier, state, recent, returnTo, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
   return response
 }
 
@@ -116,13 +118,14 @@ export async function finishSpotify(config: Config, query: URLSearchParams, cook
   const pending = pendingSchema.safeParse(open(cookie, config.key))
   const code = query.get('code')
   const recent = pending.success && pending.data.recent === true
-  let result = redirectHome(config, 'refused', recent)
+  const returnTo = pending.data?.returnTo
+  let result = redirectHome(config, 'refused', recent, returnTo)
   if (pending.success && pending.data.expires > Date.now() && pending.data.state === query.get('state') && code && !query.has('error') && (!recent || recentSpotifyEnabled(config))) {
     try {
       const session = await tokenRequest(config, { grant_type: 'authorization_code', code, redirect_uri: config.uri.href, code_verifier: pending.data.verifier })
-      result = redirectHome(config, 'connected', recent)
+      result = redirectHome(config, 'connected', recent, returnTo)
       saveSpotify(result, config, session)
-    } catch { result = redirectHome(config, 'error', recent) }
+    } catch { result = redirectHome(config, 'error', recent, returnTo) }
   }
   result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
   return result

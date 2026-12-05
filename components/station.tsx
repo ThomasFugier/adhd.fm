@@ -144,6 +144,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     if (!deviceId || !selection.length) throw new Error('Enable the browser player and choose a selection first.')
     const request = ++spotifyRequest.current
     const previousQueue = spotifyQueue
+    const previousTrack = spotify.readPlayback()?.url
     setError('')
     stopLocal()
     setSpotifyQueue(selection)
@@ -161,11 +162,20 @@ export function Station({ content, entries, fallback, initialTime, children }: {
       setSpotifyQueue(previousQueue)
       throw error
     }
-    if (!response.ok && request === spotifyRequest.current) {
+    if (request !== spotifyRequest.current) return
+    if (!response.ok) {
       if (response.status === 401) markSpotifyDisconnected()
       else setSpotifyQueue(previousQueue)
       const { error } = await response.json().catch(() => ({})) as { error?: string }
       throw new Error(error || 'Could not start Spotify in this browser.')
+    }
+
+    const deadline = Date.now() + 10_000
+    while (request === spotifyRequest.current) {
+      const current = spotify.readPlayback()
+      if (current && !current.paused && (current.url !== previousTrack || selection.some(item => item.url === current.url))) return
+      if (Date.now() >= deadline) throw new Error('Spotify did not start audio in this tab. Press Play again to retry.')
+      await new Promise(resolve => window.setTimeout(resolve, 250))
     }
   }
 
@@ -308,8 +318,8 @@ export function Station({ content, entries, fallback, initialTime, children }: {
           <div className="mini-art">{art ? <Artwork src={art} /> : <TowerMark size={25} />}</div>
           <div className="player-titles">
             <div className="player-mode">{live ? <Radio size={12} /> : <ListMusic size={12} />}{live ? 'Live radio' : 'On demand'}</div>
-            <div className="player-song">{spotifyTrack?.url ? <a href={spotifyTrack.url} target="_blank" rel="noreferrer">{title}</a> : title}</div>
-            <div className="player-artist">{artist}{album && <span className="player-album"> · {album}</span>}{spotifyMode && <span className="player-spotify"> · <SpotifyMark /> Spotify</span>}</div>
+            <div className="player-song">{title}</div>
+            <div className="player-artist">{artist}{album && <span className="player-album"> · {album}</span>}{spotifyMode && <span className="player-spotify"> · <SpotifyMark /> {spotifyTrack?.url ? <a href={spotifyTrack.url} aria-label="Track details on Spotify">Spotify</a> : 'Spotify'}</span>}</div>
           </div>
         </div>
         <div className="player-core">
@@ -360,7 +370,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
         </> : <>
           <h2 id="modal-heading">{live ? 'Broadcast schedule' : 'Play queue'}</h2>
           <p className="mono">{spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : isLive ? (track ? 'RADIO · LIVE' : 'RADIO · OFF AIR') : `${playback.mode} · ${playback.context}`}</p>
-          {spotifyMode ? (spotifyQueue ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><a href={item.url} target="_blank" rel="noreferrer"><strong>{item.title}</strong><br />{item.artist}</a><span>Spotify</span></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
+          {spotifyMode ? (spotifyQueue ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><span><strong>{item.title}</strong><br />{item.artist}</span><a href={item.url} aria-label={`Details for ${item.title} on Spotify`}>Spotify</a></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
             {!queue.length && <p>{live ? 'No upcoming broadcasts.' : 'No more tracks in this queue.'}</p>}
             <ol className="queue-list">{queue.map((item, i) => <li key={`${item.id}:${i}`}><span><strong>{item.title}</strong><br />{item.artist}</span><time>{formatDuration(item.duration)}</time></li>)}</ol>
           </>}
