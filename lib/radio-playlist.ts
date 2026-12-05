@@ -1,3 +1,5 @@
+export const maxTracksPerPlaylist = 2000
+
 export const radioPlaylistId = '0bDLK5QkdnxG7ckq0yrQqt'
 export const radioPlaylistUrl = `https://open.spotify.com/playlist/${radioPlaylistId}`
 

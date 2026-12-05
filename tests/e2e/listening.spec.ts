@@ -173,6 +173,50 @@ test('Radio Studio creates a playlist, selects it for live and saves it', async 
   await expect(page.getByRole('status')).toContainText('Playlists saved.')
 })
 
+test('Radio Studio imports a long Spotify playlist into Master Playlist after consent', async ({ page, baseURL }) => {
+  await grantStudioAccess(page, baseURL)
+  const playlist = '0bDLK5QkdnxG7ckq0yrQqt'
+  const first = { id: 'existing', name: 'ADHD.FM', tracks: [] }
+  const master = {
+    id: 'master-playlist', name: 'Master Playlist',
+    tracks: Array.from({ length: 283 }, (_, index) => ({
+      title: `Track ${index + 1}`, artist: 'Artist', url: 'https://open.spotify.com/track/7J4dPn4Xg9Op0e8N2tjqkX', duration: '3:08',
+    })),
+  }
+  await page.route('**/api/spotify/radio-studio/library', route => route.fulfill({
+    json: { revision: null, library: { live: first.id, playlists: [first] } },
+  }))
+  await page.route('**/api/spotify/radio-studio/import', route => route.fulfill({
+    json: {
+      revision: 'new-etag', library: { live: first.id, playlists: [first, master] },
+      added: 283, skipped: 0, duplicates: 0, playlistId: master.id,
+    },
+  }))
+  await page.route('**/api/spotify/radio-studio/import', route => route.fulfill({
+    status: 403, json: { authorizationRequired: true },
+  }), { times: 1 })
+  await page.route('**/api/spotify/radio-studio/authorize-import?*', route => route.fulfill({
+    status: 303, headers: { Location: `/radio-studio?playlist=${playlist}&spotify=connected` },
+  }))
+
+  await page.goto(`/radio-studio?playlist=${playlist}`)
+  await expect(page.getByLabel('Spotify playlist link')).toHaveValue(`https://open.spotify.com/playlist/${playlist}`)
+  const consent = page.waitForRequest('**/api/spotify/radio-studio/authorize-import?*')
+  const importButton = page.getByRole('button', { name: 'Import into Master Playlist' })
+  await importButton.click()
+  expect(new URL((await consent).url()).searchParams.get('playlist')).toBe(playlist)
+  await expect(page.getByRole('status')).toContainText('Spotify access granted.')
+  const imported = page.waitForRequest('**/api/spotify/radio-studio/import')
+  await importButton.click()
+  expect((await imported).postDataJSON()).toEqual({ playlist })
+  await expect(page.getByRole('status')).toContainText('283 tracks added')
+  await expect(page.getByRole('combobox')).toHaveValue(master.id)
+  await expect(page.getByRole('button', { name: 'Set live' })).toBeVisible()
+  await page.getByRole('button', { name: 'Next tracks' }).click()
+  await expect(page.getByText('31–60 of 283 tracks')).toBeVisible()
+  await expect(page.getByLabel('Track title').first()).toHaveValue('Track 31')
+})
+
 test('a Spotify SDK connection without a ready event can be retried on Radio', async ({ page }) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },

@@ -40,6 +40,10 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 **Radio Studio** permet au propriétaire de créer ses playlists, d’ajouter des morceaux et de sélectionner la playlist du direct. **Save playlists** enregistre la bibliothèque dans Vercel Blob. Sélectionnez **Set live** avant d’enregistrer pour mettre une autre playlist en direct. Les lecteurs déjà actifs utilisent la nouvelle sélection au changement de titre. [radio-playlist.json](radio-playlist.json) alimente la bibliothèque initiale. Le champ `live` désigne la playlist active. Chaque morceau contient son titre, son artiste, son lien Spotify et sa durée au format `3:08` ou `3:08.320`. La rotation initiale reprend les titres de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt).
 
+### Importer une playlist Spotify
+
+Collez le lien Spotify d’une playlist dont vous êtes propriétaire ou collaborateur dans **Import Spotify playlist**, puis cliquez sur **Import into Master Playlist**. Lors du premier import, autorisez la lecture de la playlist sur Spotify et confirmez l’import au retour. Le Studio récupère toutes les pages, écarte les doublons par identifiant de morceau et enregistre la Master Playlist dans Vercel Blob. Vous pouvez ensuite la sélectionner pour le direct avec **Set live**.
+
 ### Activer Radio Studio
 
 1. Connectez Spotify sur le site et ouvrez **Spotify account**. Dépliez **Spotify account ID** et utilisez cette valeur pour `SPOTIFY_RADIO_ADMIN_ACCOUNT_ID` dans les variables Vercel de Production.

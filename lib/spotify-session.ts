@@ -15,13 +15,22 @@ const tokensSchema = z.object({
 })
 const sessionSchema = z.object({ access: z.string(), refresh: z.string(), expires: z.number(), accountId: z.string().nullable().optional(), scopes: z.array(z.string()).optional() })
 const listeningPath = z.string().regex(/^\/(?:(?:press|magazine)\/[a-z0-9-]+)?$/).max(200)
-const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional(), returnTo: listeningPath.optional() })
+export const spotifyPlaylistIdSchema = z.string().regex(/^[A-Za-z0-9]{22}$/)
+const pendingSchema = z.object({
+  verifier: z.string(),
+  state: z.string(),
+  expires: z.number(),
+  recent: z.boolean().optional(),
+  returnTo: listeningPath.optional(),
+  playlistImport: spotifyPlaylistIdSchema.optional(),
+})
 type Session = z.infer<typeof sessionSchema>
 export const sessionCookie = 'ho_spotify'
 const pendingCookie = 'ho_spotify_pkce'
 export const playbackStateScope = 'user-read-playback-state'
 export const recentScope = 'user-read-recently-played'
 export const playbackScope = 'user-modify-playback-state'
+export const playlistImportScope = 'playlist-read-private'
 export const spotifySdkScopes = ['streaming', 'user-read-email', 'user-read-private']
 const recentScopes = [playbackStateScope, recentScope, playbackScope, ...spotifySdkScopes]
 const loopbackHosts = ['127.0.0.1', '[::1]']
@@ -83,7 +92,7 @@ function redirectHome(config: Config, result: string, recent = false, returnTo?:
   return NextResponse.redirect(url, { status: 303, headers: { 'Cache-Control': 'no-store' } })
 }
 
-export function startSpotify(config: Config, recent = false, next?: string | null) {
+export function startSpotify(config: Config, recent = false, next?: string | null, playlistImport?: string) {
   const state = randomBytes(32).toString('base64url')
   const verifier = randomBytes(48).toString('base64url')
   const authorization = new URL('https://accounts.spotify.com/authorize')
@@ -91,7 +100,7 @@ export function startSpotify(config: Config, recent = false, next?: string | nul
     client_id: config.id,
     response_type: 'code',
     redirect_uri: config.uri.href,
-    scope: recent ? recentScopes.join(' ') : playbackStateScope,
+    scope: recent ? [...recentScopes, ...(playlistImport ? [playlistImportScope] : [])].join(' ') : playbackStateScope,
     code_challenge_method: 'S256',
     code_challenge: createHash('sha256').update(verifier).digest('base64url'),
     state,
@@ -99,7 +108,7 @@ export function startSpotify(config: Config, recent = false, next?: string | nul
   if (recent) authorization.searchParams.set('show_dialog', 'true')
   const response = NextResponse.redirect(authorization, { status: 303, headers: { 'Cache-Control': 'no-store' } })
   const returnTo = recent ? listeningPath.safeParse(next).data : undefined
-  response.cookies.set(pendingCookie, seal({ verifier, state, recent, returnTo, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
+  response.cookies.set(pendingCookie, seal({ verifier, state, recent, returnTo, playlistImport, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
   return response
 }
 
@@ -129,13 +138,21 @@ export async function finishSpotify(config: Config, query: URLSearchParams, cook
   const code = query.get('code')
   const recent = pending.success && pending.data.recent === true
   const returnTo = pending.data?.returnTo
+  const playlistImport = pending.data?.playlistImport
   let result = redirectHome(config, 'refused', recent, returnTo)
   if (pending.success && pending.data.expires > Date.now() && pending.data.state === query.get('state') && code && !query.has('error') && (!recent || recentSpotifyEnabled(config))) {
     try {
       const session = await tokenRequest(config, { grant_type: 'authorization_code', code, redirect_uri: config.uri.href, code_verifier: pending.data.verifier })
-      result = redirectHome(config, 'connected', recent, returnTo)
+      if (playlistImport) {
+        const owner = await spotifyAccountIdentity(session)
+        if (!isRadioOwner(owner) || !session.scopes?.includes(playlistImportScope)) throw new Error('Playlist access was not granted by the owner')
+        result = redirectHome(config, 'connected', true, `/radio-studio?playlist=${playlistImport}`)
+        saveRadioOwner(result, config, owner, session.expires)
+      } else {
+        result = redirectHome(config, 'connected', recent, returnTo)
+        clearRadioOwner(result, config)
+      }
       saveSpotify(result, config, session)
-      clearRadioOwner(result, config)
     } catch { result = redirectHome(config, 'error', recent, returnTo) }
   }
   result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
@@ -282,7 +299,53 @@ const playlistTrackSchema = recentTrackSchema.pick({
 const playlistPageSchema = z.object({
   items: z.array(z.object({ item: z.unknown(), is_local: z.boolean().optional() })),
   next: z.string().nullable(),
+  total: z.number().int().nonnegative().optional(),
 })
+
+const maxPlaylistItems = 2_000
+
+export async function readSpotifyPlaylist(session: Session, playlist: string, requireTotal = true) {
+  const id = spotifyPlaylistIdSchema.parse(playlist)
+  const deadline = AbortSignal.timeout(24_000)
+  const tracks: RadioTrack[] = []
+  let offset = 0
+  let skipped = 0
+  let total: number | undefined
+  while (offset < maxPlaylistItems) {
+    const url = `https://api.spotify.com/v1/playlists/${id}/items?limit=50&offset=${offset}`
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${session.access}` },
+      cache: 'no-store',
+      signal: AbortSignal.any([deadline, AbortSignal.timeout(8_000)]),
+    })
+    assertSpotifyResponse(response)
+    const page = playlistPageSchema.parse(await response.json())
+    if (requireTotal && page.total === undefined) throw new RadioPlaylistError('Spotify did not return the playlist size. Try again.')
+    if (total !== undefined && page.total !== total) throw new RadioPlaylistError('The Spotify playlist changed during import. Try again.')
+    total = page.total
+    if (total !== undefined && total > maxPlaylistItems) throw new RadioPlaylistError(`The playlist exceeds the ${maxPlaylistItems}-item import limit.`)
+    for (const entry of page.items) {
+      const track = playlistTrackSchema.safeParse(entry.item)
+      if (!track.success || entry.is_local || track.data.is_local || track.data.is_playable === false) {
+        skipped++
+        continue
+      }
+      tracks.push({
+        uri: track.data.uri,
+        title: track.data.name,
+        artist: track.data.artists?.map(artist => artist.name).join(', '),
+        durationMs: track.data.duration_ms,
+      })
+    }
+    offset += page.items.length
+    if (!page.next) {
+      if (total !== undefined && total !== offset) throw new RadioPlaylistError('Spotify returned an incomplete playlist. Try again.')
+      return { tracks, skipped }
+    }
+    if (!page.items.length) throw new RadioPlaylistError('Spotify returned an incomplete playlist. Try again.')
+  }
+  throw new RadioPlaylistError(`The playlist exceeds the ${maxPlaylistItems}-item import limit.`)
+}
 
 let radioOwner: Session | undefined
 
@@ -296,31 +359,7 @@ async function readRadioPlaylist(): Promise<RadioTrack[]> {
       access: '', refresh: refreshToken, expires: 0,
     })
   }
-  const tracks: RadioTrack[] = []
-  let offset = 0
-  while (true) {
-    const url = `https://api.spotify.com/v1/playlists/${radioPlaylistId}/items?limit=50&offset=${offset}`
-    const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${radioOwner.access}` },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(8000),
-    })
-    assertSpotifyResponse(response)
-    const page = playlistPageSchema.parse(await response.json())
-    for (const entry of page.items) {
-      const track = playlistTrackSchema.safeParse(entry.item)
-      if (!track.success || entry.is_local || track.data.is_local || track.data.is_playable === false) continue
-      tracks.push({
-        uri: track.data.uri,
-        title: track.data.name,
-        artist: track.data.artists?.map(artist => artist.name).join(', '),
-        durationMs: track.data.duration_ms,
-      })
-    }
-    if (!page.next) return tracks
-    if (!page.items.length) throw new Error('Spotify returned an empty playlist page')
-    offset += page.items.length
-  }
+  return (await readSpotifyPlaylist(radioOwner, radioPlaylistId, false)).tracks
 }
 
 const cachedRadioPlaylist = unstable_cache(readRadioPlaylist, ['spotify-radio-playlist', radioPlaylistId], { revalidate: 60 })

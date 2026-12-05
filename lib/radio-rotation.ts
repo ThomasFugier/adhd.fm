@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import rotation from '../radio-playlist.json'
-import type { RadioTrack } from './radio-playlist'
+import { maxTracksPerPlaylist, type RadioTrack } from './radio-playlist'
 
 function durationMilliseconds(value: string) {
   const [minutes, seconds, milliseconds = 0] = value.split(/[:.]/).map(Number)
@@ -19,7 +19,7 @@ export const radioLibrary = z.strictObject({
   playlists: z.array(z.strictObject({
     id: playlistId,
     name: z.string().trim().min(1).max(100),
-    tracks: z.array(rotationTrack).max(150),
+    tracks: z.array(rotationTrack).max(maxTracksPerPlaylist),
   })).min(1).max(30),
 }).refine(library => new Set(library.playlists.map(playlist => playlist.id)).size === library.playlists.length,
   'Playlist IDs must be unique.')

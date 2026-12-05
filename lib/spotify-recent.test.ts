@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '../app/api/spotify/[action]/route'
-import { GET as getStudio, PUT as putStudio } from '../app/api/spotify/radio-studio/[action]/route'
+import { GET as getStudio, POST as postStudio, PUT as putStudio } from '../app/api/spotify/radio-studio/[action]/route'
 import library from '../radio-playlist.json'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
@@ -84,9 +84,9 @@ afterEach(() => {
 function studio(action: string, cookie = '', search = '', body?: object, from = origin) {
   const request = new NextRequest(`${origin}/api/spotify/radio-studio/${action}${search}`, {
     headers: { cookie, host: new URL(origin).host, origin: from },
-    ...(body ? { method: 'PUT', body: JSON.stringify(body) } : {}),
+    ...(body ? { method: action === 'import' ? 'POST' : 'PUT', body: JSON.stringify(body) } : {}),
   })
-  return (body ? putStudio : getStudio)(request, { params: Promise.resolve({ action }) })
+  return (action === 'import' ? postStudio : body ? putStudio : getStudio)(request, { params: Promise.resolve({ action }) })
 }
 
 describe('Radio Studio', () => {
@@ -106,7 +106,76 @@ describe('Radio Studio', () => {
     const listener = `${session.name}=${session.value}`
     expect((await studio('library', listener)).status).toBe(404)
     expect((await studio('library', listener, '', { library })).status).toBe(404)
+    expect((await studio('authorize-import', listener, `?playlist=${radioPlaylistId}`)).status).toBe(404)
+    expect((await studio('import', listener, '', { playlist: radioPlaylistId })).status).toBe(404)
     expect(readPrivateBlob).not.toHaveBeenCalled()
+  })
+
+  it('requests import scope only for the owner and verifies the owner again on callback', async () => {
+    const cookie = await connect()
+    transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+    const missingScope = await studio('import', cookie, '', { playlist: radioPlaylistId })
+    expect(missingScope.status).toBe(403)
+    expect(await missingScope.json()).toMatchObject({ authorizationRequired: true })
+    const session = missingScope.cookies.get('ho_spotify')!
+    const owner = `${session.name}=${session.value}`
+
+    const redirect = await studio('authorize-import', owner, `?playlist=${radioPlaylistId}`)
+    const authorization = new URL(redirect.headers.get('Location')!)
+    expect(authorization.searchParams.get('scope')?.split(' ')).toContain('playlist-read-private')
+    const pending = redirect.cookies.get('ho_spotify_pkce')!
+    const consent = `${pending.name}=${pending.value}`
+    const query = new URLSearchParams({ state: authorization.searchParams.get('state')!, code: 'test-code' })
+    const importedScopes = `${recentScopes} playlist-read-private`
+    transport.mockResolvedValueOnce(Response.json({
+      access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, scope: importedScopes,
+    })).mockResolvedValueOnce(Response.json({ account_id: 'listener-account' }))
+    const refused = await get('callback', `?${query}`, consent)
+    expect(refused.headers.get('Location')).toBe(origin + '/recent?spotify=error')
+    expect(refused.cookies.get('ho_spotify')).toBeUndefined()
+    expect(refused.cookies.get(radioOwnerCookie)).toBeUndefined()
+
+    transport.mockResolvedValueOnce(Response.json({
+      access_token: 'test-access', refresh_token: 'test-refresh', expires_in: 3600, scope: importedScopes,
+    })).mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+    const authorized = await get('callback', `?${query}`, consent)
+    expect(authorized.headers.get('Location')).toBe(`${origin}/radio-studio?playlist=${radioPlaylistId}&spotify=connected`)
+    expect(authorized.cookies.get(radioOwnerCookie)?.httpOnly).toBe(true)
+    expect(writePrivateBlob).not.toHaveBeenCalled()
+  })
+
+  it('collects all Spotify pages, deduplicates tracks, counts unsupported items and preserves the live playlist', async () => {
+    const cookie = await connect(`${recentScopes} playlist-read-private`)
+    const entries = Array.from({ length: 103 }, (_, index) => ({ item: {
+      ...track, uri: `spotify:track:${String(index + 1).padStart(22, '0')}`, name: `Title ${index + 1}`, duration_ms: 183_123,
+    } }))
+    transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+      .mockResolvedValueOnce(Response.json({ items: entries.slice(0, 50), next: 'page-two', total: 105 }))
+      .mockResolvedValueOnce(Response.json({ items: entries.slice(50, 100), next: 'page-three', total: 105 }))
+      .mockResolvedValueOnce(Response.json({ items: [...entries.slice(100), entries[0], { item: null }], next: null, total: 105 }))
+    vi.mocked(readPrivateBlob).mockResolvedValueOnce(null)
+    vi.mocked(writePrivateBlob).mockResolvedValueOnce('import-etag')
+
+    const response = await studio('import', cookie, '', { playlist: radioPlaylistId })
+    expect(response.status).toBe(200)
+    const result = await response.json()
+    expect(result).toMatchObject({
+      revision: 'import-etag', added: 103, skipped: 1, duplicates: 1, playlistId: 'master-playlist',
+      library: { live: library.live },
+    })
+    expect(result.library.playlists.at(-1)).toMatchObject({
+      id: 'master-playlist', name: 'Master Playlist', tracks: Array.from({ length: 103 }, (_, index) => ({ title: `Title ${index + 1}`, duration: '3:03.123' })),
+    })
+    expect(transport).toHaveBeenLastCalledWith(`https://api.spotify.com/v1/playlists/${radioPlaylistId}/items?limit=50&offset=100`, expect.anything())
+    expect(writePrivateBlob).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects an incomplete Spotify playlist instead of saving a partial import', async () => {
+    const cookie = await connect(`${recentScopes} playlist-read-private`)
+    transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+      .mockResolvedValueOnce(Response.json({ items: [{ item: { ...track, duration_ms: 183_000 } }], next: null, total: 283 }))
+    expect((await studio('import', cookie, '', { playlist: radioPlaylistId })).status).toBe(422)
+    expect(writePrivateBlob).not.toHaveBeenCalled()
   })
 
   it('stores the active playlist privately and rejects concurrent changes', async () => {
