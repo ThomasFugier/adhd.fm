@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
 import { listStudioUsers, readStudioContent, type StudioRole, type StudioUser } from '../../lib/database';
 import type { Article, Content, Show, Track } from '../../lib/content';
 import { readRadioQueue } from '../../lib/radio-queue-files';
@@ -7,13 +7,12 @@ import {
   deleteArticle, deleteShow, deleteTrack, deleteUser, login, logout,
   saveArticle, saveSchedule, saveShow, saveTrack, saveUser, scheduleRadioDay,
 } from './actions';
-import { getStudioUser, studioConfig } from './session';
+import { getStudioUser, mayAccessStudio, studioConfig } from './session';
 import { BlocksEditor, ScheduleEditor } from './studio-editors';
 import { versionOf } from './validate';
 import './studio.css';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = { title: 'Studio', robots: { index: false, follow: false } };
 
 const roles: Record<StudioRole, string> = {
   admin: 'Administration',
@@ -221,6 +220,7 @@ function Accounts({ current }: { current: StudioUser }) {
 export default async function StudioPage({ searchParams }: {
   searchParams: Promise<{ tab?: string; article?: string; saved?: string; error?: string }>;
 }) {
+  if (!await mayAccessStudio()) notFound();
   const [query, user] = await Promise.all([searchParams, getStudioUser()]);
   const tabs = navigation.filter(tab => tab.roles.some(role => role === user?.role));
   const tab = tabs.find(item => item.id === query.tab) ?? tabs[0];

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
+import { radioOwnerCookie } from '../../../../lib/radio-owner'
 import {
-  checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
+  checkSpotify, clearRadioOwner, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
   RadioPlaylistError, sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRadioLineup, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
@@ -87,6 +88,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       browserAuthorized: recentEnabled && hasSpotifyBrowserScopes(result?.session.scopes),
     }, { headers })
     if (config && result?.refreshed) saveSpotify(response, config, result.session)
+    if (config && !result && request.cookies.has(radioOwnerCookie)) clearRadioOwner(response, config)
     return response
   }
   if (!config) return NextResponse.json({ error: 'Spotify is unavailable' }, { status: 503, headers })

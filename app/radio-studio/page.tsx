@@ -1,12 +1,10 @@
-import type { Metadata } from 'next'
+import { cookies } from 'next/headers'
+import { notFound } from 'next/navigation'
+import { radioOwnerCookie, verifyRadioOwner } from '../../lib/radio-owner'
 import { RadioStudioEditor } from './radio-studio-editor'
 import '../studio/studio.css'
 
-export const metadata: Metadata = {
-  title: 'Radio Studio',
-  robots: { index: false, follow: false },
-}
-
-export default function RadioStudioPage() {
+export default async function RadioStudioPage() {
+  if (!verifyRadioOwner((await cookies()).get(radioOwnerCookie)?.value)) notFound()
   return <RadioStudioEditor />
 }

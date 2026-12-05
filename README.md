@@ -26,7 +26,7 @@ Copiez `.env.example` dans `.env.local` et renseignez `STUDIO_ADMIN_USER`, `STUD
 - **Bibliothèque** gère les morceaux, leur pochette, durée, artiste, album, label, genre et référence Spotify.
 - **Comptes** attribue les rôles Édition, Journalisme et Programmation avec leurs périmètres respectifs.
 
-Le Studio en production doit être servi en HTTPS, avec une base persistante et sauvegardée. L’intégration Spotify est facultative. Consultez [les limites Spotify](SPOTIFY_LIMITATIONS.md).
+En production, ouvrez le Studio éditorial depuis **Spotify account** après vous être connecté avec le compte Spotify propriétaire. Le Studio en production doit être servi en HTTPS, avec une base persistante et sauvegardée. L’intégration Spotify est facultative. Consultez [les limites Spotify](SPOTIFY_LIMITATIONS.md).
 
 ## File de diffusion JSON
 
@@ -44,7 +44,7 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 1. Connectez Spotify sur le site et ouvrez **Spotify account**. Dépliez **Spotify account ID** et utilisez cette valeur pour `SPOTIFY_RADIO_ADMIN_ACCOUNT_ID` dans les variables Vercel de Production.
 2. Créez une [GitHub App privée](https://github.com/settings/apps/new), désactivez le webhook et donnez-lui **Repository permissions → Contents → Read and write**. Déclarez `https://adhd-fm.vercel.app/api/spotify/radio-studio/github-callback` comme **Callback URL**. Installez l’app uniquement sur `ThomasFugier/adhd.fm`.
-3. Sur Vercel, renseignez `RADIO_GITHUB_CLIENT_ID` et le secret généré `RADIO_GITHUB_CLIENT_SECRET`. Gardez `RADIO_PLAYLIST_SOURCE=fixed`, puis redéployez. **Radio Studio** apparaît dans **Spotify account** pour le compte Spotify sélectionné.
+3. Sur Vercel, renseignez `RADIO_GITHUB_CLIENT_ID` et le secret généré `RADIO_GITHUB_CLIENT_SECRET`. Gardez `RADIO_PLAYLIST_SOURCE=fixed`, puis redéployez. **Radio Studio** apparaît dans **Spotify account** pour le compte Spotify sélectionné. Les deux adresses Studio sont privées sur le site hébergé.
 4. Cliquez sur **Connect GitHub** et connectez un compte GitHub ayant le droit de modifier ce dépôt. Les playlists enregistrées sont versionnées dans le dépôt. La branch protection ou les règles GitHub qui imposent une pull request peuvent bloquer l’enregistrement direct.
 
 La synchronisation Spotify est facultative. Avec `RADIO_PLAYLIST_SOURCE=spotify` et l’autorisation du propriétaire de la playlist, le serveur recharge ses titres depuis Spotify. Il garde la liste en cache pendant une minute et utilise les durées Spotify pour synchroniser les lecteurs. Les mises à jour sont prises en compte pendant la diffusion aux changements de titre.

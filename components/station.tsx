@@ -359,7 +359,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
       </div>
     </header>
     <main id="main" inert={expanded}>{children}</main>
-    <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link><Link href="/studio">Studio</Link></nav></footer>
+    <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link></nav></footer>
     <section className={`global-player ${live ? 'player-live' : 'player-on-demand'} ${expanded ? 'player-expanded' : ''}`} aria-label="Global player" onKeyDown={event => { if (expanded && event.key === 'Escape') setExpanded(false) }}>
       {(error || (spotifyMode && spotify.error)) && <p className="player-error" role="status">{error || spotify.error}</p>}
       <div className="player-inner">

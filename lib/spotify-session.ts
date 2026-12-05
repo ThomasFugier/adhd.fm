@@ -5,6 +5,7 @@ import { unstable_cache } from 'next/cache'
 import { NextResponse } from 'next/server'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
+import { isRadioOwner, radioOwnerCookie, signRadioOwner } from './radio-owner'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -129,6 +130,7 @@ export async function finishSpotify(config: Config, query: URLSearchParams, cook
       result = redirectHome(config, 'connected', recent, returnTo)
       saveSpotify(result, config, session)
       clearRadioGitHubCookies(result)
+      clearRadioOwner(result, config)
     } catch { result = redirectHome(config, 'error', recent, returnTo) }
   }
   result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
@@ -166,10 +168,27 @@ function clearRadioGitHubCookies(response: NextResponse) {
   }
 }
 
+export function clearRadioOwner(response: NextResponse, config: Config) {
+  response.cookies.set(radioOwnerCookie, '', { ...cookieOptions(config, 0), path: '/' })
+}
+
+export function saveRadioOwner(response: NextResponse, config: Config, accountId: string | null | undefined, spotifyExpires: number) {
+  const secret = process.env.SPOTIFY_SESSION_SECRET
+  const expires = Math.min(spotifyExpires, Date.now() + 3_600_000)
+  if (!accountId || !secret || !isRadioOwner(accountId) || expires <= Date.now()) {
+    clearRadioOwner(response, config)
+    return
+  }
+  response.cookies.set(radioOwnerCookie, signRadioOwner(expires, accountId, secret), {
+    ...cookieOptions(config, Math.floor((expires - Date.now()) / 1000)), path: '/',
+  })
+}
+
 export function clearSpotify(config: Config, recent = false) {
   const result = redirectHome(config, 'disconnected', recent)
   result.cookies.set(sessionCookie, '', cookieOptions(config, 0))
   clearRadioGitHubCookies(result)
+  clearRadioOwner(result, config)
   result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
   return result
 }

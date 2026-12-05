@@ -5,6 +5,7 @@ import { GET as getStudio, PUT as putStudio } from '../app/api/spotify/radio-stu
 import library from '../radio-playlist.json'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
+import { radioOwnerCookie, signRadioOwner, verifyRadioOwner } from './radio-owner'
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ unstable_cache: (read: () => unknown) => read }))
@@ -92,6 +93,7 @@ describe('Radio Studio', () => {
     transport.mockResolvedValueOnce(Response.json({ id: 'owner-account', account_id: 'listener-account' }))
     const identity = await studio('identity', cookie)
     expect(await identity.json()).toEqual({ owner: false, accountId: 'listener-account' })
+    expect(identity.cookies.get(radioOwnerCookie)?.maxAge).toBe(0)
     const session = identity.cookies.get('ho_spotify')!
     const listener = `${session.name}=${session.value}`
     expect((await studio('github-connect', listener)).status).toBe(404)
@@ -103,6 +105,13 @@ describe('Radio Studio', () => {
     const cookie = await connect()
     transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
     const identity = await studio('identity', cookie)
+    const proof = identity.cookies.get(radioOwnerCookie)!
+    expect(proof).toMatchObject({ httpOnly: true, path: '/' })
+    expect(verifyRadioOwner(proof.value)).toBe(true)
+    const secret = process.env.SPOTIFY_SESSION_SECRET!
+    expect(verifyRadioOwner(signRadioOwner(Date.now() + 100_000, 'listener-account', secret))).toBe(false)
+    expect(verifyRadioOwner(signRadioOwner(Date.now() - 1, 'owner-account', secret))).toBe(false)
+    expect(verifyRadioOwner(proof.value.slice(0, -1))).toBe(false)
     const session = identity.cookies.get('ho_spotify')!
     const owner = `${session.name}=${session.value}`
     expect((await (await studio('library', owner)).json()).githubConnected).toBe(false)
@@ -141,6 +150,9 @@ describe('Radio Studio', () => {
 
     transport.mockResolvedValueOnce(new Response(null, { status: 409 }))
     expect((await studio('library', connected, '', change)).status).toBe(409)
+    const signOut = new NextRequest(origin + '/api/spotify/disconnect', { method: 'POST', headers: { origin, cookie: connected } })
+    const signedOut = await POST(signOut, { params: Promise.resolve({ action: 'disconnect' }) })
+    expect(signedOut.cookies.get(radioOwnerCookie)).toMatchObject({ path: '/', maxAge: 0 })
   })
 })
 

@@ -17,6 +17,8 @@ export default defineConfig({
       RADIO_QUEUE_DIR: '.radio-data/playwright-queue',
       RADIO_FALLBACK_AUDIO_BASE: '',
       SPOTIFY_CLIENT_ID: '',
+      SPOTIFY_SESSION_SECRET: 'local-playwright-spotify-session-secret',
+      SPOTIFY_RADIO_ADMIN_ACCOUNT_ID: 'playwright-spotify-owner',
       STUDIO_ADMIN_USER: 'playwright',
       STUDIO_ADMIN_PASSWORD: 'local-test-password',
       STUDIO_SESSION_SECRET: 'local-playwright-session-secret-only',

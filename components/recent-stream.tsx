@@ -50,7 +50,10 @@ function AccountIdentity() {
 
   if (!identity) return null
   return <>
-    {identity.owner && <Link href="/radio-studio" className="outline-button">Radio Studio</Link>}
+    {identity.owner && <>
+      <Link href="/radio-studio" className="outline-button">Radio Studio</Link>
+      <Link href="/studio" className="outline-button">Editorial Studio</Link>
+    </>}
     {identity.accountId && <details>
       <summary>Spotify account ID</summary>
       <code>{identity.accountId}</code>

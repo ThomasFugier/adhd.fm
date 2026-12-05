@@ -2,6 +2,16 @@ import { expect, test, type Page } from '@playwright/test'
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { radioPlaylistUrl, resolveRadioLineup, resolveRadioPlaylist } from '../../lib/radio-playlist'
+import { radioOwnerCookie, signRadioOwner } from '../../lib/radio-owner'
+
+async function grantStudioAccess(page: Page, baseURL: string | undefined) {
+  await page.context().addCookies([{
+    name: radioOwnerCookie,
+    value: signRadioOwner(Date.now() + 60_000, 'playwright-spotify-owner', 'local-playwright-spotify-session-secret'),
+    url: baseURL ?? 'http://127.0.0.1:3086',
+    httpOnly: true,
+  }])
+}
 
 test('radio and magazine show when audio is unavailable', async ({ page }) => {
   await page.goto('/')
@@ -125,7 +135,8 @@ async function mockSpotifyTab(page: Page) {
     page.evaluate(detail => window.dispatchEvent(new CustomEvent('confirm-test-spotify-playback', { detail })), track)
 }
 
-test('Radio Studio creates a playlist, selects it for live and saves it to GitHub', async ({ page }) => {
+test('Radio Studio creates a playlist, selects it for live and saves it to GitHub', async ({ page, baseURL }) => {
+  await grantStudioAccess(page, baseURL)
   const sha = 'a'.repeat(40)
   await page.route('**/api/spotify/radio-studio/library', route => {
     if (route.request().method() === 'PUT') {
@@ -439,7 +450,7 @@ test('the radio artwork renders a deterministic still with reduced motion', asyn
   await expect.poll(() => poster.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())).toBe(still)
 })
 
-test('Spotify degrades to an informational dialog and the Studio remains gated', async ({ page, request }) => {
+test('Spotify degrades to an informational dialog and Studio is hidden without the owner session', async ({ page, request }) => {
   const response = await request.get('/api/spotify/status')
   expect(await response.json()).toEqual({ configured: false, connected: false, recentEnabled: false, browserAuthorized: false })
   await page.goto('/')
@@ -448,9 +459,12 @@ test('Spotify degrades to an informational dialog and the Studio remains gated',
   await expect(page.getByText('Account linking is unavailable in this configuration.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toBeHidden()
-  await page.goto('/studio')
-  await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Broadcast schedule' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Studio/ })).toHaveCount(0)
+  for (const address of ['/studio', '/radio-studio']) {
+    expect((await page.goto(address))?.status()).toBe(404)
+    await expect(page.getByRole('heading', { name: /Studio/ })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /Connect GitHub|Sign in/ })).toHaveCount(0)
+  }
 })
 
 test('recorded article audio still drives the radio meters while navigating', async ({ page }) => {
@@ -526,12 +540,13 @@ test('recorded article audio still drives the radio meters while navigating', as
   }
 })
 
-test('Studio exports the saved grid to a dated JSON file', async ({ page }) => {
+test('Studio exports the saved grid to a dated JSON file', async ({ page, baseURL }) => {
   test.skip(Boolean(process.env.RADIO_TEST_URL), 'This test uses the credentials and queue of the local test server.')
   const date = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 16)
   const startsAt = date + ':00Z'
   const file = join('.radio-data/playwright-queue', startsAt.replaceAll(':', '-') + '.json')
   try {
+    await grantStudioAccess(page, baseURL)
     await page.goto('/studio')
     await page.getByLabel('Username').fill('playwright')
     await page.getByLabel('Password').fill('local-test-password')

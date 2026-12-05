@@ -3,8 +3,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { RadioGitHubError, readGitHubRadio, writeGitHubRadio } from '../../../../../lib/radio-github'
 import { radioLibrary } from '../../../../../lib/radio-rotation'
+import { isRadioOwner } from '../../../../../lib/radio-owner'
 import {
-  checkSpotify, open, radioGitHubCookie, radioGitHubPath, radioGitHubPendingCookie, saveSpotify, seal, sessionCookie, spotifyAccountIdentity, spotifyConfig,
+  checkSpotify, open, radioGitHubCookie, radioGitHubPath, radioGitHubPendingCookie, saveRadioOwner, saveSpotify, seal, sessionCookie, spotifyAccountIdentity, spotifyConfig,
 } from '../../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -34,13 +35,14 @@ async function identify(request: NextRequest) {
   if (!connection) return null
   const hadIdentity = connection.session.accountId !== undefined
   const accountId = await spotifyAccountIdentity(connection.session).catch(() => null)
-  const owner = Boolean(accountId && accountId === process.env.SPOTIFY_RADIO_ADMIN_ACCOUNT_ID?.trim())
+  const owner = isRadioOwner(accountId)
   const app = owner ? githubApp(config.uri.origin, config.key) : null
   const saved = app && githubSession.safeParse(open(request.cookies.get(radioGitHubCookie)?.value, app.key)).data
   const token = saved && saved.accountId === accountId && saved.expires > Date.now() ? saved.token : null
   return {
     accountId, owner, app, token, origin: config.uri.origin,
     respond(response: NextResponse) {
+      saveRadioOwner(response, config, accountId, connection.session.expires)
       if (connection.refreshed || (!hadIdentity && connection.session.accountId !== undefined)) {
         saveSpotify(response, config, connection.session)
       }

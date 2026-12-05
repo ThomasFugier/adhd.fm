@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { radioOwnerCookie, verifyRadioOwner } from '../../lib/radio-owner';
 import { clearLoginAttempts, findStudioUser, registerLoginAttempt, type StudioRole, type StudioUser } from '../../lib/database';
 
 const cookieName = 'radio-studio-session';
@@ -30,7 +31,13 @@ function signature(payload: string, key: string, credential: string) {
   return createHmac('sha256', key).update(payload).update('\n').update(credential).digest('base64url');
 }
 
+export async function mayAccessStudio() {
+  if (process.env.VERCEL !== '1' && !process.env.SPOTIFY_RADIO_ADMIN_ACCOUNT_ID?.trim()) return true;
+  return verifyRadioOwner((await cookies()).get(radioOwnerCookie)?.value);
+}
+
 export async function signIn(username: string, password: string) {
+  if (!await mayAccessStudio()) return false;
   const config = studioConfig();
   if (!config || !/^[a-z0-9._@+-]{1,100}$/.test(username) || password.length > 200 ||
       !registerLoginAttempt(username)) return false;
@@ -61,6 +68,7 @@ export async function signOut() {
 }
 
 export async function getStudioUser(): Promise<StudioUser | undefined> {
+  if (!await mayAccessStudio()) return undefined;
   const config = studioConfig();
   const session = (await cookies()).get(cookieName)?.value;
   if (!config || !session) return undefined;
