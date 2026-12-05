@@ -1,0 +1,163 @@
+'use client'
+
+import Link from 'next/link'
+import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { stationName, type Article, type Block } from '../lib/content'
+import { spotifyItem } from '../lib/playback'
+import { broadcastTime, formatDuration } from '../lib/radio'
+import { identity, palettes } from '../lib/generative'
+import { Artwork, useStation } from './station'
+import { GraphicArtwork } from './graphic-artwork'
+import { TowerMark } from './tower-mark'
+
+const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/Paris' })
+const timeOf = (time: number) => broadcastTime.format(time)
+
+export function PublicPage({ section, articles = [], article }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article }) {
+  if (section === 'radio') return <RadioPage />
+  if (article) return <ArticlePage key={article.slug} article={article} articles={articles} />
+  return <EditorialIndex key={section} section={section} articles={articles} />
+}
+
+function RadioPage() {
+  const { radio, playing, mode, toggle, returnLive, content, now } = useStation()
+  const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
+  const current = radio?.current
+  const showId = current?.show.id
+  const graphic = useMemo(() => {
+    if (!showId || showId === 'fallback') {
+      return { ...identity('hors-onde-direct', 'oscillation'), palette: palettes.find(palette => palette.id === 'lime') ?? palettes[0], density: 0.7, complexity: 0.68, speed: 0.42 }
+    }
+    return identity(`hors-onde-direct/${showId}`)
+  }, [showId])
+  const onAir = playing && mode === 'RADIO'
+  const entries = tab === 'last' ? radio?.last : radio?.next
+  const shows = current ? [current, ...(radio?.next ?? [])].filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id) : []
+  return <div className="radio-page page-wrap">
+    <div className="radio-heading">
+      <div><p className="section-label"><span className="label-mark" /> INDEPENDENT RADIO</p><h1>Radio<span>.</span></h1></div>
+      <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><a href="#antenna">Schedule <ArrowDown size={14} /></a></div>
+    </div>
+    <div className="radio-stage">
+      <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {current ? 'ON AIR' : 'OFF AIR'}</span>{radio?.next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {radio.next[0].track.title}</span>}<span className="mono demo-signal">{current?.track.audioUrl ? 'LIVE' : 'SIMULATED LIVE'}</span></div>
+      <div className="stage-grid">
+        <figure className="radio-art">
+          <GraphicArtwork config={graphic} />
+          {current && <Artwork className="radio-cover-inset" src={current.track.art} alt={current.show.id === 'fallback' ? `${stationName} artwork for the AC/DC backup` : `Cover art for ${current.track.album}`} />}
+        </figure>
+        <div className="stage-info">
+          <div className="stage-song">
+            <p className="section-label stage-label">NOW PLAYING</p>
+            <h2>{current?.track.title ?? 'Waiting to go live'}</h2>
+            <p className="stage-artist">{current?.track.artist ?? stationName}</p>
+            {current && <p className="stage-album">{current.track.album}<span> · </span>{current.track.label ?? current.track.genre}</p>}
+          </div>
+          <div className="stage-controls">
+            <div className="stage-progress"><progress value={radio?.position ?? 0} max={current?.track.duration ?? 1} aria-label="On-air track progress" /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current?.track.duration ?? 0)}</time></div></div>
+            <button type="button" className="solid-button listen-button" aria-label={onAir ? 'Pause live radio' : 'Listen live'} disabled={!current} onClick={mode === 'RADIO' ? toggle : returnLive}>{onAir ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{onAir ? 'Pause' : 'Listen live'}</button>
+            <Link href="/recent" className="recent-radio-link">Recent stream</Link>
+          </div>
+        </div>
+      </div>
+      <div className="show-strip">
+        <div className="show-names"><span className="mono show-label">CURRENT SHOW</span><strong>{current?.show.title ?? 'Upcoming shows'}</strong>{current && <span className="show-host">with {current.show.host}</span>}</div>
+        <p>{current?.show.description}</p>
+        <TowerMark className="show-icon" />
+      </div>
+    </div>
+    <section className="antenna" id="antenna" aria-label="Radio schedule">
+      <div className="antenna-tabs">
+        <button type="button" aria-pressed={tab === 'next'} onClick={() => setTab('next')}>Up next</button>
+        <button type="button" aria-pressed={tab === 'last'} onClick={() => setTab('last')}>History</button>
+        <button type="button" aria-pressed={tab === 'program'} onClick={() => setTab('program')}>Shows</button>
+      </div>
+      {tab === 'program' ? <div className="schedule">
+        {shows.length ? shows.map((item, index) => <div className="broadcast-row" key={item.start}><time>{index === 0 ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>)}
+      </div> : <div className="schedule">
+        {entries?.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">No tracks in this time slot.</p>}
+      </div>}
+    </section>
+  </div>
+}
+
+function EditorialIndex({ section, articles }: { section: Article['section']; articles: Article[] }) {
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('')
+  const magazine = section === 'magazine'
+  const categories = Array.from(new Set(articles.map(item => item.category)))
+  const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('en-GB')
+  const search = normalize(query.trim())
+  const filtered = articles.filter(item => (!category || category === item.category) && normalize([item.title, item.description, item.author, item.category, ...item.tags].join(' ')).includes(search))
+  return <div className={`page-wrap editorial-page ${magazine ? 'magazine-page' : 'press-page'}`}>
+    <header className="editorial-heading"><div><p className="section-label"><span className="label-mark" /> {magazine ? 'GUIDED LISTENING' : 'MUSIC AND CULTURE'}</p><h1>{magazine ? 'Magazine' : 'Press'}<span>.</span></h1></div><p>{magazine ? 'Go inside the records, track by track.' : 'Features, interviews and perspectives from independent music scenes.'}</p></header>
+    <div className="editorial-filters"><label className="search-field"><Search size={18} /><input type="search" placeholder="Search articles" aria-label="Search articles" value={query} onChange={event => setQuery(event.target.value)} /></label><label className="filter-field"><span className="sr-only">Category</span><select value={category} onChange={event => setCategory(event.target.value)}><option value="">All categories</option>{categories.map(item => <option key={item}>{item}</option>)}</select></label></div>
+    <div className="features">{filtered.map((item, index) => <ArticleCard key={item.slug} article={item} featured={index === 0} />)}</div>
+    {!filtered.length && <p className="empty-caption">No articles found.</p>}
+  </div>
+}
+
+function ArticleCard({ article, featured = false }: { article: Article; featured?: boolean }) {
+  return <Link href={`/${article.section}/${article.slug}`} className={`story-card ${featured ? 'story-feature' : ''}`}>
+    <div className={`story-image ${article.section === 'magazine' ? 'generated-cover' : ''}`}>
+      {article.section === 'magazine' && <MagazineArtwork slug={article.slug} />}
+      <Artwork src={article.art} />
+    </div>
+    <div className="story-copy"><p className="section-label">{article.category}</p><h2>{article.title}</h2><p>{article.description}</p><p className="story-byline">{article.author} <span>·</span> <time dateTime={article.date}>{fullDate.format(new Date(article.date))}</time></p><ArrowUpRight className="story-arrow" aria-hidden="true" size={22} /></div>
+  </Link>
+}
+
+function MagazineArtwork({ slug, animated = false }: { slug: string; animated?: boolean }) {
+  const graphic = useMemo(() => identity(`hors-onde-magazine/${slug}`, slug === 'courants-contraires' ? 'orbit' : undefined), [slug])
+  return <GraphicArtwork config={graphic} animated={animated} />
+}
+
+function ArticlePage({ article, articles }: { article: Article; articles: Article[] }) {
+  const title = article.section === 'press' ? 'Press' : 'Magazine'
+  const related = articles.filter(item => item.slug !== article.slug).sort((a, b) => b.tags.filter(tag => article.tags.includes(tag)).length - a.tags.filter(tag => article.tags.includes(tag)).length).slice(0, 3)
+  return <article className={`page-wrap article-page ${article.section}-page`}>
+    <Link className="text-back" href={`/${article.section}`}><ArrowLeft size={17} /> {title}</Link>
+    <header className="article-heading"><p className="section-label"><span className="label-mark" />{article.category}</p><h1>{article.title}</h1><p className="article-dek">{article.description}</p><p className="story-byline">{article.author} · <time dateTime={article.date}>{fullDate.format(new Date(article.date))}</time></p></header>
+    <figure className={`article-cover ${article.section === 'magazine' ? 'generated-cover' : ''}`}>
+      {article.section === 'magazine' && <MagazineArtwork slug={article.slug} animated />}
+      <Artwork src={article.art} />
+    </figure>
+    <div className="article-body">
+      {article.blocks.map((block, index) => <ArticleBlock key={index} block={block} context={article.title} />)}
+      {article.tags.length > 0 && <ul className="tags" aria-label="Tags">{article.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
+      <p className="article-demo">Demo content from {stationName}.</p>
+    </div>
+    {related.length > 0 && <section className="related"><h2>Further reading</h2><div className="features">{related.map(item => <ArticleCard key={item.slug} article={item} />)}</div></section>}
+  </article>
+}
+
+function ArticleBlock({ block, context }: { block: Block; context: string }) {
+  const { content, playSelection, stop } = useStation()
+  const [embed, setEmbed] = useState(false)
+  const { type, text, title, url, images, trackIds, seconds } = block
+  const spotify = spotifyItem(url)
+  const tracks = (trackIds ?? []).flatMap(id => content.tracks.find(track => track.id === id) ?? [])
+  const first = tracks[0]
+  if (type === 'text') return <p>{text}</p>
+  if (type === 'heading') return <h2>{title || text}</h2>
+  if (type === 'quote') return <blockquote><p>{text}</p>{title && <cite>{title}</cite>}</blockquote>
+  if (type === 'divider') return <hr />
+  if (type === 'image') return <figure className="body-photo"><Artwork src={url ?? ''} alt={title ?? ''} />{text && <figcaption>{text}</figcaption>}</figure>
+  if (type === 'gallery') return <figure className="article-gallery">{images?.map((image, index) => <Artwork key={index} src={image} alt={title ?? ''} />)}{title && <figcaption>{title}</figcaption>}</figure>
+  if (type === 'video' && url) return <figure className="body-photo"><video src={url} controls preload="none" aria-label={title ?? 'Video'}><track kind="captions" /></video>{title && <figcaption>{title}</figcaption>}</figure>
+  if (type === 'link' && url) return <p><a href={url} target="_blank" rel="noreferrer">{title || text || url} <ArrowUpRight size={14} /></a></p>
+  if (type === 'artist') return <aside className="analysis"><p className="section-label">ARTIST</p><h2>{title || first?.artist}</h2>{text && <p>{text}</p>}</aside>
+  if (type === 'embed' || (!first && spotify)) {
+    if (!spotify) return null
+    return <aside className="spotify-block">{embed ? <iframe title={title ?? 'Official Spotify player'} src={`https://open.spotify.com/embed/${spotify.kind}/${spotify.id}`} width="100%" height={spotify.kind === 'track' ? '152' : '352'} allow="encrypted-media; clipboard-write; fullscreen; picture-in-picture" loading="lazy" /> : <button className="outline-button" type="button" onClick={() => { stop(); setEmbed(true) }}>Show Spotify player</button>}</aside>
+  }
+  if (type === 'analysis' || type === 'timestamp') return <aside className="analysis"><p className="section-label">{type === 'timestamp' ? 'LISTENING POINT' : 'ANALYSIS'}</p><h2>{title}</h2>{text && <p>{text}</p>}{first && <button className="outline-button" type="button" onClick={() => playSelection(tracks, 'EDITORIAL', context, seconds)}><Headphones size={17} /> {type === 'timestamp' ? `Listen at ${formatDuration(seconds ?? 0)}` : `Listen to ${first.title}`}</button>}</aside>
+  if (!first) return null
+  const mode = type === 'album' ? 'ALBUM' : type === 'playlist' ? 'PLAYLIST' : 'TRACK'
+  const label = mode === 'ALBUM' ? 'PLAY ALBUM' : mode === 'PLAYLIST' ? 'PLAY SELECTION' : 'PLAY TRACK'
+  return <div className="listening-block">
+    <Artwork src={first.art} />
+    <div><p className="section-label">{label}</p><strong>{title || (mode === 'ALBUM' ? first.album : first.title)}</strong><p>{mode === 'PLAYLIST' ? `${tracks.length} tracks` : first.artist}</p></div>
+    <button className="player-play" type="button" aria-label={label} onClick={() => playSelection(tracks, mode, title || context)}><Play size={19} fill="currentColor" /></button>
+  </div>
+}

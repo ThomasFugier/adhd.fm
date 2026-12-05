@@ -1,0 +1,61 @@
+# ADHD.FM
+
+Radio indépendante, presse musicale et magazine d’écoute. Le MVP tourne en local avec une file de diffusion JSON, un Studio éditorial sur SQLite et des boucles électroniques de démonstration. La programmation et les articles fournis sont fictifs.
+
+## Démarrer
+
+Node.js 22.13+ est requis.
+
+```sh
+npm ci
+npm run dev -- --hostname 127.0.0.1
+```
+
+Ouvrez [ADHD.FM](http://127.0.0.1:3000). Cliquez sur **Listen live**, puis ouvrez Press ou Magazine. Dans [Countercurrents](http://127.0.0.1:3000/magazine/courants-contraires), écoutez l’album ou un repère temporel, puis utilisez **Back to live**. Sur mobile, le chevron du mini-lecteur ouvre ses commandes et sa pochette en plein écran.
+
+Le serveur initialise `.radio-data/radio.sqlite` à la première lecture. Réglez `RADIO_DB_PATH` pour séparer des environnements ou placer la base sur un volume persistant.
+
+## Studio
+
+Copiez `.env.example` dans `.env.local` et renseignez `STUDIO_ADMIN_USER`, `STUDIO_ADMIN_PASSWORD` (12 caractères minimum) et `STUDIO_SESSION_SECRET` (32 caractères minimum). Redémarrez le serveur et ouvrez [Studio](http://127.0.0.1:3000/studio). Aucun compte de production ou mot de passe par défaut n’est livré.
+
+- **Radio** gère les émissions, leurs programmateurs et un modèle de grille. Le bouton **Schedule as JSON** enregistre une copie du modèle avec une date de départ UTC. Les heures affichées sur le site sont en Europe/Paris.
+- **Press et Magazine** gèrent les contenus, images par URL, blocs réorganisables, brouillons et publication programmée en UTC.
+- **Bibliothèque** gère les morceaux, leur pochette, durée, artiste, album, label, genre et référence Spotify.
+- **Comptes** attribue les rôles Édition, Journalisme et Programmation avec leurs périmètres respectifs.
+
+Le Studio en production doit être servi en HTTPS, avec une base persistante et sauvegardée. L’intégration Spotify est facultative. Consultez [les limites Spotify](SPOTIFY_LIMITATIONS.md).
+
+## File de diffusion JSON
+
+Déposez un fichier `.json` par journée ou créneau dans `.radio-data/queue/`. Le dossier est créé automatiquement. `RADIO_QUEUE_DIR` permet de choisir un autre emplacement. Le Studio liste les fichiers chargés et les erreurs détectées.
+
+Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export du Studio pour retrouver les identifiants `trackId` et `showId`. Indiquez `startsAt` avec un décalage explicite ou `Z`, puis ordonnez les passages par heure. Un passage commence à la fin du précédent, sauf si son propre `startsAt` fixe une heure ultérieure. Un `audioUrl` HTTPS ou local comme `/audio/morceau.mp3` permet de fournir un enregistrement autorisé. Ajoutez les fichiers audio locaux sous `public/audio/` avant de démarrer le serveur. Les fichiers JSON sont vérifiés en ordre alphabétique et un fichier en conflit avec un fichier déjà chargé est signalé dans Studio.
+
+Le lecteur recharge la file chaque minute. Il rejoint le passage à son temps courant. Dans les trous, le relais déroule [Highway to Hell](https://www.acdc.com/music/highway-to-hell/) d’AC/DC et cède la place à l’heure du prochain passage. En configuration standard, les titres et les durées pilotent la démo sonore. Pour utiliser des copies autorisées, placez les dix MP3 en ordre d’album sous `public/audio/highway-to-hell/`, nommés `01.mp3` à `10.mp3`, puis réglez `RADIO_FALLBACK_AUDIO_BASE=/audio/highway-to-hell` et redémarrez. Une base HTTPS de votre hébergement audio convient aussi.
+
+## Flux récent
+
+Depuis la Radio, ouvrez **Recent stream**. La démo mélange les titres de la bibliothèque de démonstration et les enchaîne dans le lecteur.
+
+Pour tester avec un vrai compte, configurez l’application Spotify comme expliqué dans [la documentation d’intégration](SPOTIFY_LIMITATIONS.md), activez `SPOTIFY_RECENT_MODE=true` dans `.env.local` et ouvrez le site sur l’adresse loopback exacte du callback. Dans **Recent stream**, associez votre compte personnel ou celui de la station, puis cliquez sur **Watch recent tracks**. La page visible renouvelle la sélection toutes les deux minutes. Choisissez un appareil disponible et lancez la sélection pour l’écouter dans Spotify. Un nouveau rafraîchissement prépare une nouvelle sélection sans modifier la file déjà envoyée à l’appareil.
+
+## Vérifier
+
+```sh
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright démarre le build de production en local sur le port 3086, avec sa propre base. Utilisez `PLAYWRIGHT_CHANNEL=chrome` pour Chrome installé, ou `RADIO_TEST_URL` pour un serveur déjà démarré. [Architecture et modèle de données](ARCHITECTURE.md).
+
+## Identité graphique
+
+Ouvrez [Generative Lab](http://127.0.0.1:3000/lab) pour explorer les sept familles, personnaliser leurs palettes et exporter un PNG ou une configuration JSON. Les presets sont enregistrés dans le navigateur. Les compositions de l’antenne dépendent de l’émission et celles du magazine dépendent du dossier.
+
+La sauvegarde locale de l’interface précédente est dans `.backups/hors-onde-v1.zip`. Elle contient les sources et les visuels avec leur arborescence. Pour la relancer, extrayez-la dans un dossier séparé et lancez `npm ci`, puis `npm run dev`.
+

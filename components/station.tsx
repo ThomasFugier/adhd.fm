@@ -1,0 +1,264 @@
+'use client'
+
+import Link from 'next/link'
+import { usePathname, useRouter } from 'next/navigation'
+import { ChevronDown, ChevronUp, ListMusic, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { stationName, type Content, type Track } from '../lib/content'
+import { MockPlaybackProvider, RecordedPlaybackProvider, type PlaybackMode, type PlaybackProvider } from '../lib/playback'
+import { livePlayback, usePlayer } from '../lib/player-store'
+import { formatDuration } from '../lib/radio'
+import { resolveQueuedRadio, type BroadcastEntry } from '../lib/radio-queue'
+import { createRadioProvider } from '../lib/spotify-provider'
+import { TowerMark } from './tower-mark'
+
+type StationValue = {
+  content: Content
+  now: number
+  radio: ReturnType<typeof resolveQueuedRadio>
+  playing: boolean
+  mode: PlaybackMode
+  current?: Track
+  toggle: () => void
+  returnLive: () => void
+  stop: () => void
+  playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
+}
+type SpotifyDevice = { id: string | null; name: string; is_active: boolean; is_restricted: boolean }
+const StationContext = createContext<StationValue | null>(null)
+
+export function useStation() {
+  const value = useContext(StationContext)
+  if (!value) throw new Error('Station context is missing')
+  return value
+}
+
+const pages = [['/', 'Radio'], ['/press', 'Press'], ['/magazine', 'Magazine']] as const
+
+function broadcastKey(entry?: BroadcastEntry) {
+  return entry ? `${entry.start}:${entry.track.id}:${entry.track.audioUrl ?? ''}` : ''
+}
+
+export function Station({ content, entries, fallback, initialTime, sharedRadioEnabled, children }: { content: Content; entries: BroadcastEntry[]; fallback: Track[]; initialTime: number; sharedRadioEnabled: boolean; children: React.ReactNode }) {
+  const pathname = usePathname()
+  const router = useRouter()
+  const [now, setNow] = useState(initialTime)
+  const [error, setError] = useState('')
+  const [dialog, setDialog] = useState<'spotify' | 'queue' | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [account, setAccount] = useState<{ configured: boolean; connected: boolean }>({ configured: false, connected: false })
+  const [devices, setDevices] = useState<{ items?: SpotifyDevice[]; message?: string }>({})
+  const modal = useRef<HTMLDialogElement>(null)
+  const provider = useRef<{ audio: PlaybackProvider; kind: 'recorded' | 'radio' | 'editorial' } | null>(null)
+  const sourceKey = useRef('')
+  const { playback, volume, muted, setPlayback, setVolume, toggleMute } = usePlayer()
+  const radio = useMemo(() => resolveQueuedRadio(entries, fallback, now), [entries, fallback, now])
+  const isLive = playback.mode === 'RADIO'
+  const track = isLive ? radio?.current.track : playback.queue[playback.index]
+  const playing = playback.started !== null && Boolean(track)
+  const position = isLive ? radio?.position ?? 0 : track ? Math.min(track.duration, playback.position + (playback.started === null ? 0 : Math.max(0, now - playback.started) / 1000)) : 0
+  const key = isLive ? broadcastKey(radio?.current) : `${playback.index}:${track?.id}`
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    const refresh = window.setInterval(() => router.refresh(), 60_000)
+    return () => { window.clearInterval(timer); window.clearInterval(refresh); provider.current?.audio.dispose(); provider.current = null }
+  }, [router])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/spotify/status', { signal: controller.signal }).then(response => response.json()).then(setAccount).catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  useEffect(() => {
+    const mobile = window.matchMedia('(max-width: 740px)')
+    const collapse = () => { if (!mobile.matches) setExpanded(false) }
+    mobile.addEventListener('change', collapse)
+    return () => mobile.removeEventListener('change', collapse)
+  }, [])
+
+  const loadDevices = async () => {
+    setDevices({ message: 'Finding devices…' })
+    try {
+      const response = await fetch('/api/spotify/devices')
+      if (!response.ok) throw new Error('Spotify is unavailable')
+      const { devices } = await response.json() as { devices: SpotifyDevice[] }
+      setDevices({ items: devices })
+    } catch { setDevices({ message: 'Spotify devices are unavailable.' }) }
+  }
+
+  useEffect(() => {
+    if (dialog && !modal.current?.open) modal.current?.showModal()
+    if (!dialog && modal.current?.open) modal.current.close()
+  }, [dialog])
+
+  const startAudio = useCallback((item: Track, at: number, nextKey: string, live = false) => {
+    const kind = live ? (item.audioUrl ? 'recorded' : 'radio') : 'editorial'
+    if (provider.current?.kind !== kind) {
+      provider.current?.audio.dispose()
+      const audio = kind === 'recorded' ? new RecordedPlaybackProvider() : live ? createRadioProvider(sharedRadioEnabled) : new MockPlaybackProvider()
+      provider.current = { audio, kind }
+    }
+    const { audio } = provider.current
+    const { volume, muted } = usePlayer.getState()
+    audio.setVolume(muted ? 0 : volume)
+    sourceKey.current = nextKey
+    void audio.play(item, at).catch(() => {
+      if (sourceKey.current !== nextKey) return
+      const { playback, setPlayback } = usePlayer.getState()
+      setPlayback({ ...playback, started: null })
+      setError('Audio playback is unavailable in this browser.')
+    })
+  }, [sharedRadioEnabled])
+
+  const stop = useCallback(() => {
+    const { playback, setPlayback } = usePlayer.getState()
+    const elapsed = playback.started === null ? 0 : (Date.now() - playback.started) / 1000
+    sourceKey.current = ''
+    provider.current?.audio.pause()
+    setPlayback({ ...playback, position: playback.mode === 'RADIO' ? 0 : Math.min(playback.queue[playback.index]?.duration ?? 0, playback.position + elapsed), started: null })
+  }, [])
+
+  const returnLive = () => {
+    const time = Date.now()
+    const live = resolveQueuedRadio(entries, fallback, time)
+    setNow(time)
+    setError('')
+    if (live) startAudio(live.current.track, live.position, broadcastKey(live.current), true)
+    else provider.current?.audio.pause()
+    setPlayback({ ...livePlayback(), started: live ? time : null })
+  }
+
+  const playSelection = (queue: Track[], mode: PlaybackMode, context: string, at = 0) => {
+    if (!queue.length) return
+    const time = Date.now()
+    const nextPosition = Math.min(Math.max(0, at), queue[0].duration - 0.1)
+    setError('')
+    startAudio(queue[0], nextPosition, `0:${queue[0].id}`)
+    setNow(time)
+    setPlayback({ mode, queue, index: 0, position: nextPosition, started: time, context })
+  }
+
+  const toggle = () => {
+    if (playing) return stop()
+    if (isLive) return returnLive()
+    if (!track) return
+    const time = Date.now()
+    const at = position >= track.duration ? 0 : position
+    setError('')
+    startAudio(track, at, key)
+    setNow(time)
+    setPlayback({ ...playback, position: at, started: time })
+  }
+
+  const jump = (index: number) => {
+    const item = playback.queue[index]
+    if (isLive || !item) return
+    const time = Date.now()
+    startAudio(item, 0, `${index}:${item.id}`)
+    setNow(time)
+    setPlayback({ ...playback, index, position: 0, started: time })
+  }
+
+  const seek = (at: number) => {
+    if (isLive || !track) return
+    const time = Date.now()
+    if (playing) startAudio(track, at, key)
+    setNow(time)
+    setPlayback({ ...playback, position: at, started: playing ? time : null })
+  }
+
+  useEffect(() => {
+    if (!playing || !track) return
+    if (isLive) {
+      if (sourceKey.current !== key) startAudio(track, position, key, true)
+      return
+    }
+    if (position < track.duration) return
+    const index = playback.index + 1
+    const next = playback.queue[index]
+    if (!next) {
+      stop()
+      return
+    }
+    startAudio(next, 0, `${index}:${next.id}`)
+    setPlayback({ ...playback, index, position: 0, started: now })
+  }, [isLive, key, now, playback, playing, position, setPlayback, startAudio, stop, track])
+
+  useEffect(() => { provider.current?.audio.setVolume(muted ? 0 : volume) }, [muted, volume])
+
+  const queue = isLive ? radio?.next.map(item => item.track) ?? [] : playback.queue.slice(playback.index + 1)
+  const value = { content, now, radio, playing, mode: playback.mode, current: track, toggle, returnLive, stop, playSelection }
+  return <StationContext.Provider value={value}>
+    <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
+    <header className="masthead" inert={expanded}>
+      <div className="masthead-inner">
+        <Link className="wordmark" href="/" aria-label={`${stationName} home`}><span className="wordmark-icon"><TowerMark size={30} /></span><span>{stationName}</span></Link>
+        <nav aria-label="Main navigation">{pages.map(([href, label]) => {
+          const active = href === '/' ? pathname === '/' : pathname.startsWith(href)
+          return <Link key={href} href={href} aria-current={active ? 'page' : undefined}>{label}</Link>
+        })}</nav>
+        <button type="button" className="spotify-connect" onClick={() => setDialog('spotify')}><SpotifyMark /><span>{account.connected ? 'Spotify connected' : 'Connect Spotify'}</span></button>
+      </div>
+    </header>
+    <main id="main" inert={expanded}>{children}</main>
+    <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link><Link href="/studio">Studio</Link></nav></footer>
+    <section className={`global-player ${expanded ? 'player-expanded' : ''}`} aria-label="Global player" onKeyDown={event => { if (expanded && event.key === 'Escape') setExpanded(false) }}>
+      {error && <p className="player-error" role="status">{error}</p>}
+      <div className="player-inner">
+        <div className="player-meta">
+          <div className="mini-art">{track?.art ? <Artwork src={track.art} /> : <TowerMark size={25} />}</div>
+          <div className="player-titles"><div className="player-song">{track?.title ?? stationName}</div><div className="player-artist">{track?.artist ?? 'Independent radio'}{track && <span className="player-album"> · {track.album}</span>}</div></div>
+        </div>
+        <div className="player-core">
+          <div className="player-controls">
+            <button className="icon-button transport" type="button" onClick={() => jump(playback.index - 1)} disabled={isLive || playback.index === 0} aria-label="Previous track"><SkipBack size={16} fill="currentColor" /></button>
+            <button className="player-play" type="button" onClick={toggle} disabled={!track} aria-label={playing ? 'Pause' : 'Play'}>{playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}</button>
+            <button className="icon-button transport" type="button" onClick={() => jump(playback.index + 1)} disabled={isLive || playback.index + 1 >= playback.queue.length} aria-label="Next track"><SkipForward size={16} fill="currentColor" /></button>
+          </div>
+          <div className="player-timeline"><time>{formatDuration(position)}</time>{isLive ? <progress value={position} max={track?.duration ?? 1} aria-label="Live playback progress" /> : <input aria-label="Playback position" type="range" min={0} max={track?.duration ?? 1} step={0.1} value={position} onChange={event => seek(Number(event.target.value))} />}<time>{formatDuration(track?.duration ?? 0)}</time></div>
+        </div>
+        <div className="player-tools">
+          <button type="button" className={`player-context ${isLive ? 'context-live' : ''}`} onClick={isLive ? () => setDialog('queue') : returnLive} title={isLive ? 'Live queue' : playback.context}><Radio size={14} />{isLive ? 'Live' : 'Back to live'}</button>
+          <button className="icon-button" type="button" onClick={() => setDialog('queue')} aria-label="Play queue"><ListMusic size={19} /></button>
+          <button className="icon-button" type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
+          <input type="range" aria-label="Volume" value={muted ? 0 : volume} min={0} max={1} step={0.01} onChange={event => setVolume(Number(event.target.value))} />
+        </div>
+        <button className="icon-button player-expand" type="button" aria-expanded={expanded} aria-label={expanded ? 'Collapse player' : 'Expand player'} onClick={() => setExpanded(!expanded)}>{expanded ? <ChevronDown /> : <ChevronUp />}</button>
+      </div>
+      {expanded && <div className="expanded-art">{track && <Artwork src={track.art} />}</div>}
+    </section>
+    <dialog ref={modal} className="station-modal" onClose={() => setDialog(null)} onClick={event => { if (event.target === modal.current) setDialog(null) }} aria-labelledby="modal-heading">
+      <div className="modal-body">
+        <button className="icon-button modal-close" type="button" onClick={() => setDialog(null)} aria-label="Close"><X /></button>
+        {dialog === 'spotify' ? <>
+          <h2 id="modal-heading">Spotify</h2>
+          <p>The {stationName} live stream uses demo audio. Look for the official Spotify player in selected articles.</p>
+          <p><Link href="/recent" onClick={() => setDialog(null)}>Recent stream · Listen via Spotify Connect</Link></p>
+          {account.connected ? <>
+            <button type="button" className="outline-button" onClick={loadDevices}>Show Spotify devices</button>
+            {devices.message && <p role="status">{devices.message}</p>}
+            {devices.items && (devices.items.length ? <ul className="queue-list">{devices.items.map((device, index) => <li key={device.id ?? index}><strong>{device.name}</strong><span>{device.is_restricted ? 'Restricted' : device.is_active ? 'Active' : 'Available'}</span></li>)}</ul> : <p>No Spotify Connect devices found.</p>)}
+            <form action="/api/spotify/disconnect" method="post"><button className="solid-button" type="submit">Disconnect Spotify</button></form>
+          </> : account.configured ? <form action="/api/spotify/connect" method="get"><button className="solid-button" type="submit">Link my account</button></form> : <p className="muted">Account linking is unavailable in this configuration.</p>}
+        </> : <>
+          <h2 id="modal-heading">Play queue</h2>
+          <p className="mono">{isLive ? 'RADIO · SIMULATED LIVE' : `${playback.mode} · ${playback.context}`}</p>
+          {!queue.length && <p>No more tracks in this queue.</p>}
+          <ol className="queue-list">{queue.map((item, i) => <li key={`${item.id}:${i}`}><span><strong>{item.title}</strong><br />{item.artist}</span><time>{formatDuration(item.duration)}</time></li>)}</ol>
+        </>}
+      </div>
+    </dialog>
+  </StationContext.Provider>
+}
+
+export function Artwork({ src, alt = '', className = '' }: { src: string; alt?: string; className?: string }) {
+  // Artwork URLs are managed in Studio and can point to independent hosts.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className={className} src={src || '/images/digue.webp'} alt={alt} />
+}
+
+function SpotifyMark() {
+  return <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true" fill="none"><circle cx="12" cy="12" r="10.5" fill="currentColor" /><path d="M6.5 9.5c4.2-1.1 8.3-.7 11 1m-10.2 2c3.2-.8 6.7-.5 9.1.9m-8.3 2c2.6-.6 5.2-.3 7.3.8" stroke="var(--paper)" strokeWidth="1.25" strokeLinecap="round" /></svg>
+}

@@ -1,0 +1,24 @@
+# Limites Spotify
+
+## Direct
+
+La programmation linéaire s’appuie sur la file JSON et utilise des enregistrements autorisés quand ils sont configurés ou des boucles synthétisées localement. Le relais `Highway to Hell` suit les mêmes règles. Le moteur de grille est indépendant du fournisseur. `SPOTIFY_SHARED_RADIO` est à `false` par défaut. La distribution Spotify en direct demande une autorisation explicite et un nouveau transport. La valeur de configuration seule ne peut déclencher une diffusion Spotify. Spotify interdit notamment le webcasting non interactif, l’usage public ou commercial visé par sa politique, la synchronisation avec des contenus visuels et le mixage de pistes. [Spotify Developer Policy](https://developer.spotify.com/policy)
+
+## Écoute éditoriale
+
+Dans Studio, un bloc Spotify accepte une référence officielle de type morceau, album ou playlist. L’utilisateur affiche le lecteur Spotify puis déclenche sa lecture dans celui-ci. Le lecteur de démonstration se met en pause à l’ouverture. Aucun fichier audio Spotify ni métadonnée récupérée via Spotify n’est archivé par l’application. Les termes des widgets s’appliquent aux lecteurs embarqués. [Spotify Embeds](https://developer.spotify.com/documentation/embeds), [Spotify Widget Terms](https://developer.spotify.com/documentation/embeds/terms)
+
+## Connexion facultative
+
+Déclarez l’URI exacte `SPOTIFY_REDIRECT_URI` dans le tableau de bord Spotify, avec HTTPS ou une adresse IP loopback en HTTP pour la mise au point. Renseignez `SPOTIFY_CLIENT_ID` et une valeur aléatoire `SPOTIFY_SESSION_SECRET` d’au moins 32 caractères. Utilisez la même origine pour le site et le callback.
+
+PKCE, état temporaire, jetons chiffrés, rafraîchissement et lecture des périphériques sont prévus côté serveur. Le scope actuel `user-read-playback-state` permet la consultation de périphériques. La connexion ne transfère aucune lecture à Spotify. Le transport SDK ou Connect interactif doit être configuré et testé avant activation. Aucune connexion Spotify avec un compte réel n’a été vérifiée pour ce MVP. [OAuth PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk/tutorials/getting-started)
+
+Le SDK nécessite un compte Premium. Spotify applique un accès restreint en Development Mode, avec un propriétaire Premium et jusqu’à cinq utilisateurs authentifiés par application. Le quota étendu requiert une demande approuvée. Consulter les conditions en vigueur avant une ouverture publique. [Spotify Quota Modes](https://developer.spotify.com/documentation/web-api/concepts/quota-modes), [Web API quota updates](https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates)
+
+## Flux récent privé
+
+`SPOTIFY_RECENT_MODE=true` active l’expérience locale si le callback Spotify utilise une adresse IP loopback. Reliez le compte autorisé depuis **Recent stream**, même s’il est déjà associé dans l’en-tête du site. La connexion de ce mode demande `user-read-recently-played` pour lire les 50 dernières écoutes au maximum, `user-read-playback-state` pour lister les appareils et `user-modify-playback-state` pour lancer la sélection sur l’appareil que l’utilisateur choisit. Une lecture via Spotify Connect requiert Premium. [Écoutes récentes](https://developer.spotify.com/documentation/web-api/reference/get-recently-played), [Lancer la lecture](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
+
+La liste est mélangée dans le navigateur et les titres sont liés à Spotify. Le suivi se suspend quand l’onglet est masqué, respecte les délais `Retry-After` et s’arrête quand on quitte ce mode. Les écoutes ne sont pas enregistrées et n’alimentent pas la grille publique. La lecture se lance par un clic explicite et se poursuit sur l’appareil Spotify. [Conditions de la plateforme Spotify](https://developer.spotify.com/terms), [Limites de l’API](https://developer.spotify.com/documentation/web-api/concepts/rate-limits)
+

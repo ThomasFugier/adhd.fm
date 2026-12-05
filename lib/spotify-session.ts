@@ -1,0 +1,189 @@
+import 'server-only'
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import { NextResponse } from 'next/server'
+
+const tokensSchema = z.object({
+  access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
+  scope: z.string().optional(),
+})
+const sessionSchema = z.object({ access: z.string(), refresh: z.string(), expires: z.number(), scopes: z.array(z.string()).optional() })
+const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expires: z.number(), recent: z.boolean().optional() })
+type Session = z.infer<typeof sessionSchema>
+export const sessionCookie = 'ho_spotify'
+const pendingCookie = 'ho_spotify_pkce'
+const playbackStateScope = 'user-read-playback-state'
+export const recentScope = 'user-read-recently-played'
+export const playbackScope = 'user-modify-playback-state'
+const loopbackHosts = ['127.0.0.1', '[::1]']
+
+export function spotifyConfig() {
+  const { SPOTIFY_CLIENT_ID: id, SPOTIFY_REDIRECT_URI: redirect, SPOTIFY_SESSION_SECRET: secret } = process.env
+  if (!id || !redirect || !secret || secret.length < 32) return null
+  let uri: URL
+  try { uri = new URL(redirect) } catch { return null }
+  if (uri.pathname !== '/api/spotify/callback' || uri.search || uri.hash || uri.username || uri.password) return null
+  if (uri.protocol !== 'https:' && !(uri.protocol === 'http:' && loopbackHosts.includes(uri.hostname))) return null
+  return { id, uri, key: createHash('sha256').update(secret).digest() }
+}
+type Config = NonNullable<ReturnType<typeof spotifyConfig>>
+
+export function recentSpotifyEnabled(config = spotifyConfig()) {
+  return process.env.SPOTIFY_RECENT_MODE === 'true' && Boolean(config && loopbackHosts.includes(config.uri.hostname))
+}
+
+export class SpotifyRequestError extends Error {
+  constructor(readonly status: number, readonly retryAfter: string | null) {
+    super(`Spotify: HTTP ${status}`)
+  }
+}
+
+function assertSpotifyResponse(response: Response) {
+  if (!response.ok) throw new SpotifyRequestError(response.status, response.headers.get('Retry-After'))
+}
+
+function seal(data: unknown, key: Buffer) {
+  const iv = randomBytes(12)
+  const cipher = createCipheriv('aes-256-gcm', key, iv)
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()])
+  return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url')
+}
+
+function open(value: string | undefined, key: Buffer): unknown {
+  if (!value) return null
+  try {
+    const data = Buffer.from(value, 'base64url')
+    const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12))
+    decipher.setAuthTag(data.subarray(12, 28))
+    return JSON.parse(Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString('utf8'))
+  } catch { return null }
+}
+
+function cookieOptions(config: Config, maxAge: number) {
+  return { path: '/api/spotify', httpOnly: true, sameSite: 'lax' as const, secure: config.uri.protocol === 'https:', maxAge }
+}
+
+function redirectHome(config: Config, result: string, recent = false) {
+  const url = new URL(recent ? '/recent' : '/', config.uri)
+  url.searchParams.set('spotify', result)
+  return NextResponse.redirect(url, { status: 303, headers: { 'Cache-Control': 'no-store' } })
+}
+
+export function startSpotify(config: Config, recent = false) {
+  const state = randomBytes(32).toString('base64url')
+  const verifier = randomBytes(48).toString('base64url')
+  const authorization = new URL('https://accounts.spotify.com/authorize')
+  authorization.search = new URLSearchParams({
+    client_id: config.id,
+    response_type: 'code',
+    redirect_uri: config.uri.href,
+    scope: recent ? [playbackStateScope, recentScope, playbackScope].join(' ') : playbackStateScope,
+    code_challenge_method: 'S256',
+    code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+    state,
+  }).toString()
+  if (recent) authorization.searchParams.set('show_dialog', 'true')
+  const response = NextResponse.redirect(authorization, { status: 303, headers: { 'Cache-Control': 'no-store' } })
+  response.cookies.set(pendingCookie, seal({ verifier, state, recent, expires: Date.now() + 600_000 }, config.key), cookieOptions(config, 600))
+  return response
+}
+
+async function tokenRequest(config: Config, params: Record<string, string>, previous?: Session): Promise<Session> {
+  const response = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8000),
+    body: new URLSearchParams({ client_id: config.id, ...params }),
+  })
+  if (previous && response.status === 400) throw new SpotifyRequestError(401, null)
+  assertSpotifyResponse(response)
+  const token = tokensSchema.parse(await response.json())
+  const refreshToken = token.refresh_token ?? previous?.refresh
+  if (!refreshToken) throw new Error('Refresh token is missing')
+  const scopes = token.scope !== undefined ? token.scope.split(/\s+/).filter(Boolean) : previous?.scopes
+  return { access: token.access_token, refresh: refreshToken, expires: Date.now() + token.expires_in * 1000, scopes }
+}
+
+export function saveSpotify(response: NextResponse, config: Config, session: Session) {
+  response.cookies.set(sessionCookie, seal(session, config.key), cookieOptions(config, 30 * 24 * 3600))
+}
+
+export async function finishSpotify(config: Config, query: URLSearchParams, cookie?: string) {
+  const pending = pendingSchema.safeParse(open(cookie, config.key))
+  const code = query.get('code')
+  const recent = pending.success && pending.data.recent === true
+  let result = redirectHome(config, 'refused', recent)
+  if (pending.success && pending.data.expires > Date.now() && pending.data.state === query.get('state') && code && !query.has('error') && (!recent || recentSpotifyEnabled(config))) {
+    try {
+      const session = await tokenRequest(config, { grant_type: 'authorization_code', code, redirect_uri: config.uri.href, code_verifier: pending.data.verifier })
+      result = redirectHome(config, 'connected', recent)
+      saveSpotify(result, config, session)
+    } catch { result = redirectHome(config, 'error', recent) }
+  }
+  result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
+  return result
+}
+
+export async function checkSpotify(config: Config, cookie?: string) {
+  const parsed = sessionSchema.safeParse(open(cookie, config.key))
+  if (!parsed.success) return null
+  if (parsed.data.expires > Date.now() + 30_000) return { session: parsed.data, refreshed: false }
+  const session = await tokenRequest(config, { grant_type: 'refresh_token', refresh_token: parsed.data.refresh }, parsed.data)
+  return { session, refreshed: true }
+}
+
+export function clearSpotify(config: Config, recent = false) {
+  const result = redirectHome(config, 'disconnected', recent)
+  result.cookies.set(sessionCookie, '', cookieOptions(config, 0))
+  result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
+  return result
+}
+
+async function spotifyPlayer(session: Session, path: string, init?: RequestInit) {
+  const response = await fetch(`https://api.spotify.com/v1/me/player/${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${session.access}`, ...init?.headers },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8000),
+  })
+  assertSpotifyResponse(response)
+  return response
+}
+
+export async function spotifyDevices(session: Session) {
+  const response = await spotifyPlayer(session, 'devices')
+  return z.object({ devices: z.array(z.object({ id: z.string().nullable(), name: z.string(), is_active: z.boolean(), is_restricted: z.boolean() })) }).parse(await response.json()).devices
+}
+
+const recentTrackSchema = z.object({
+  uri: z.string().regex(/^spotify:track:[A-Za-z0-9]{22}$/),
+  name: z.string().min(1),
+  artists: z.array(z.object({ name: z.string().min(1) })),
+  album: z.object({ images: z.array(z.object({ url: z.string() })).optional() }).optional(),
+  is_local: z.boolean().optional(),
+  is_playable: z.boolean().optional(),
+})
+
+export async function spotifyRecentlyPlayed(session: Session) {
+  const response = await spotifyPlayer(session, 'recently-played?limit=50')
+  const { items } = z.object({ items: z.array(z.object({ track: z.unknown() })) }).parse(await response.json())
+  const seen = new Set<string>()
+  return items.slice(0, 50).flatMap(({ track }) => {
+    const parsed = recentTrackSchema.safeParse(track)
+    if (!parsed.success) return []
+    const { uri, name, artists, album, is_local, is_playable } = parsed.data
+    if (is_local || is_playable === false || seen.has(uri)) return []
+    const image = album?.images?.[0]?.url
+    const art = image?.startsWith('https://') ? image : undefined
+    seen.add(uri)
+    return [{ uri, title: name, artist: artists.map(artist => artist.name).join(', '), art, url: `https://open.spotify.com/track/${uri.slice('spotify:track:'.length)}` }]
+  })
+}
+
+export async function spotifyPlaySelection(session: Session, uris: string[], deviceId: string) {
+  const params = new URLSearchParams({ device_id: deviceId })
+  await spotifyPlayer(session, `play?${params}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uris }),
+  })
+}
+

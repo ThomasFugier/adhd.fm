@@ -1,0 +1,8 @@
+{
+  "startsAt": "2027-01-15T20:00:00+01:00",
+  "items": [
+    { "trackId": "marea", "showId": "derive" },
+    { "trackId": "lignes", "showId": "derive" },
+    { "trackId": "nadir", "showId": "relais", "startsAt": "2027-01-15T20:15:00+01:00" }
+  ]
+}

@@ -1,0 +1,127 @@
+import { NextRequest } from 'next/server'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { GET, POST } from '../app/api/spotify/[action]/route'
+
+vi.mock('server-only', () => ({}))
+
+const origin = 'http://127.0.0.1:3000'
+const host = new URL(origin).host
+const callback = `${origin}/api/spotify/callback`
+const recentScopes = 'user-read-playback-state user-read-recently-played user-modify-playback-state'
+const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+const track = { uri, name: 'Titre', artists: [{ name: 'Artiste' }], album: { images: [{ url: 'https://i.scdn.co/image/test' }] } }
+const transport = vi.fn<typeof fetch>()
+
+function get(action: string, search = '', cookie = '') {
+  return GET(new NextRequest(`${origin}/api/spotify/${action}${search}`, { headers: { cookie, host } }), {
+    params: Promise.resolve({ action }),
+  })
+}
+
+function play(cookie: string, from = origin, uris = [uri]) {
+  return POST(new NextRequest(`${origin}/api/spotify/play-recent`, {
+    method: 'POST',
+    headers: { cookie, host, origin: from, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uris, deviceId: 'target-device' }),
+  }), { params: Promise.resolve({ action: 'play-recent' }) })
+}
+
+async function connect(scope = recentScopes, expires = 3600) {
+  transport.mockResolvedValueOnce(Response.json({
+    access_token: 'test-access', refresh_token: 'test-refresh', expires_in: expires, scope,
+  }))
+  const redirect = await get('connect', '?mode=recent')
+  const authorization = new URL(redirect.headers.get('Location')!)
+  const pending = redirect.cookies.get('ho_spotify_pkce')!
+  const query = new URLSearchParams({ state: authorization.searchParams.get('state')!, code: 'test-code' })
+  const result = await get('callback', `?${query}`, `${pending.name}=${pending.value}`)
+  expect(result.headers.get('Location')).toBe(`${origin}/recent?spotify=connected`)
+  const session = result.cookies.get('ho_spotify')!
+  return `${session.name}=${session.value}`
+}
+
+beforeEach(() => {
+  vi.stubEnv('SPOTIFY_CLIENT_ID', 'test-app')
+  vi.stubEnv('SPOTIFY_REDIRECT_URI', callback)
+  vi.stubEnv('SPOTIFY_SESSION_SECRET', 'test-secret-with-more-than-thirty-two-characters')
+  vi.stubEnv('SPOTIFY_RECENT_MODE', 'true')
+  vi.stubGlobal('fetch', transport)
+})
+
+afterEach(() => {
+  transport.mockReset()
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+})
+
+describe('Mode récent privé', () => {
+  it('demande les scopes étendus uniquement depuis la connexion récente', async () => {
+    const regular = new URL((await get('connect')).headers.get('Location')!)
+    const recent = new URL((await get('connect', '?mode=recent')).headers.get('Location')!)
+    expect(regular.searchParams.get('scope')).toBe('user-read-playback-state')
+    expect(recent.searchParams.get('scope')).toBe(recentScopes)
+    expect(regular.searchParams.has('show_dialog')).toBe(false)
+    expect(recent.searchParams.get('show_dialog')).toBe('true')
+    expect(recent.searchParams.get('code_challenge_method')).toBe('S256')
+  })
+
+  it('exige un opt-in local et un compte connecté', async () => {
+    expect((await get('recent')).status).toBe(401)
+    vi.stubEnv('SPOTIFY_RECENT_MODE', 'false')
+    expect((await get('connect', '?mode=recent')).status).toBe(403)
+    vi.stubEnv('SPOTIFY_RECENT_MODE', 'true')
+    vi.stubEnv('SPOTIFY_REDIRECT_URI', 'https://radio.example/api/spotify/callback')
+    expect((await get('recent')).status).toBe(403)
+    expect(transport).not.toHaveBeenCalled()
+  })
+
+  it('déduplique les écoutes et ne conserve que les titres Spotify lisibles', async () => {
+    const session = await connect()
+    transport.mockResolvedValueOnce(Response.json({ items: [
+      { track }, { track }, { track: null }, { track: { ...track, uri: 'spotify:local:demo' } },
+      { track: { ...track, uri: 'spotify:track:ABCDEFGHIJKLMNOPQRSTUV', is_playable: false } },
+    ] }))
+    const result = await get('recent', '', session)
+    expect(result.headers.get('Cache-Control')).toBe('no-store')
+    expect(await result.json()).toEqual({ tracks: [{
+      uri, title: 'Titre', artist: 'Artiste', art: 'https://i.scdn.co/image/test',
+      url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL',
+    }] })
+    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/recently-played?limit=50', expect.objectContaining({
+      headers: { Authorization: 'Bearer test-access' },
+    }))
+  })
+
+  it('conserve les scopes renouvelés et relaie le délai demandé par Spotify', async () => {
+    const session = await connect(recentScopes, 1)
+    transport.mockResolvedValueOnce(Response.json({
+      access_token: 'new-access', refresh_token: 'new-refresh', expires_in: 3600,
+    }))
+    transport.mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '66' } }))
+    const result = await get('recent', '', session)
+    expect(result.status).toBe(429)
+    expect(result.headers.get('Retry-After')).toBe('66')
+    const cookie = result.cookies.get('ho_spotify')!
+    transport.mockResolvedValueOnce(Response.json({ items: [] }))
+    expect((await get('recent', '', `${cookie.name}=${cookie.value}`)).status).toBe(200)
+    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me/player/recently-played?limit=50', expect.objectContaining({
+      headers: { Authorization: 'Bearer new-access' },
+    }))
+  })
+
+  it('réserve la lecture à un clic autorisé depuis l’origine et vers l’appareil choisi', async () => {
+    const base = await connect('user-read-playback-state')
+    expect((await play(base)).status).toBe(403)
+    const session = await connect()
+    transport.mockClear()
+    expect((await play(session, 'https://radio.example')).status).toBe(403)
+    expect((await play(session, origin, [uri, uri])).status).toBe(400)
+    expect(transport).not.toHaveBeenCalled()
+    transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect(await (await play(session)).json()).toEqual({ ok: true })
+    expect(transport).toHaveBeenCalledExactlyOnceWith(
+      'https://api.spotify.com/v1/me/player/play?device_id=target-device',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ uris: [uri] }) }),
+    )
+  })
+})
