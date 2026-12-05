@@ -13,92 +13,26 @@ async function grantStudioAccess(page: Page, baseURL: string | undefined) {
   }])
 }
 
-test('the mobile radio controls one compact Spotify player and can select an upcoming track', async ({ page }) => {
-  const onAirTrack = 'https://open.spotify.com/embed/track/4444444444444444444444?theme=0'
-  const scheduled = 'https://open.spotify.com/embed/track/3333333333333333333333?theme=0'
+test('mobile Radio embeds the official playlist and updates the Studio schedule', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 480 })
-  await page.route('**/api/spotify/status', route => route.fulfill({
-    json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
-  }))
+  await page.route('https://open.spotify.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' }))
+  let requests = 0
   await page.route('**/api/spotify/radio-lineup', route => route.fulfill({
-    json: { current: testRadioTracks[1], upcoming: [{ ...testRadioTracks[0], start: Date.now() + 180_000 }], refreshInMs: 180_000 },
+    json: { current: testRadioTracks[requests++ === 0 ? 0 : 1], upcoming: [], refreshInMs: 1_000 },
   }))
-  await page.route('https://open.spotify.com/embed/**', route => {
-    return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' })
-  })
-  await page.route('https://open.spotify.com/embed/iframe-api/v1', route => route.fulfill({
-    contentType: 'text/javascript',
-    body: `
-      window.onSpotifyIframeApiReady({
-        createController(target, options, connected) {
-          const iframe = document.createElement('iframe')
-          const listeners = new Map()
-          iframe.height = options.height
-          function load(url) {
-            const parsed = new URL(url)
-            parsed.pathname = '/embed' + parsed.pathname
-            iframe.src = parsed.href
-          }
-          target.replaceWith(iframe)
-          load(options.url)
-          function update(isPaused, position = 1000) {
-            listeners.get('playback_update')({ data: { isPaused, position, duration: 16000 } })
-          }
-          connected({
-            loadEntity: load,
-            play() { update(false) },
-            pause() { update(true) },
-            seek(seconds) { update(false, seconds * 1000) },
-            addListener(event, callback) { listeners.set(event, callback) },
-            destroy() { iframe.remove() },
-          })
-          queueMicrotask(() => listeners.get('ready')())
-        },
-      })
-    `,
-  }))
-  const privateRequests: string[] = []
-  page.on('request', request => {
-    if (/\/api\/spotify\/(web-token|play-radio|connect)(?:\?|$)/.test(request.url())) privateRequests.push(request.url())
-  })
-
+  await page.clock.install()
   await page.goto('/')
-  const player = page.getByRole('region', { name: 'Global player' })
-  const frame = page.getByRole('complementary', { name: 'Spotify' }).getByTitle('ADHD.FM Spotify player')
-  await expect(frame).toHaveCount(0)
-  await page.getByRole('button', { name: 'Listen to radio' }).click()
-  await expect(frame).toHaveAttribute('src', onAirTrack)
+  const frame = page.getByTitle('ADHD.FM official Spotify playlist')
+  const source = radioPlaylistUrl.replace('/playlist/', '/embed/playlist/') + '?theme=0'
+  await expect(frame).toHaveAttribute('src', source)
   await expect(frame).toBeInViewport({ ratio: 1 })
   expect((await frame.boundingBox())!.width).toBeGreaterThanOrEqual(280)
-  expect((await frame.boundingBox())!.height).toBe(80)
-  const controls = player.locator('.player-inner')
-  await expect(controls.getByText('Second radio track', { exact: true })).toBeVisible()
-  const header = (await page.getByRole('banner').boundingBox())!
-  const island = (await frame.boundingBox())!
-  expect(island.y).toBeGreaterThanOrEqual(header.y + header.height)
-  expect(island.x + island.width).toBeGreaterThan(300)
-  expect((await controls.boundingBox())!.y).toBeGreaterThan(island.y + island.height)
-  expect((await player.boundingBox())!.height).toBeLessThan(85)
-  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(480)
   await expect(frame.contentFrame().getByRole('button', { name: 'Play' })).toBeVisible()
-  await player.getByRole('button', { name: 'Pause', exact: true }).click()
-  await player.getByRole('button', { name: 'Play', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  await page.setViewportSize({ width: 900, height: 700 })
-  const timeline = player.getByRole('slider', { name: 'Playback position' })
-  await timeline.press('End')
-  await expect(timeline).toHaveValue('16')
-  const originalFrame = await frame.elementHandle()
-  await page.getByRole('button', { name: /Play First radio track/ }).click()
-  await expect(frame).toHaveAttribute('src', scheduled)
-  expect(await originalFrame!.getAttribute('src')).toBe(scheduled)
-  await expect(frame).toHaveCount(1)
-  expect(privateRequests).toEqual([])
-
-  await page.getByRole('link', { name: 'Magazine', exact: true }).click()
-  await expect(frame).toBeVisible()
-  await player.getByRole('button', { name: 'Close Spotify player' }).click()
-  await expect(frame).toHaveCount(0)
+  const schedule = page.getByRole('region', { name: 'Studio schedule · Paris time' })
+  await expect(schedule).toContainText(testRadioTracks[0].title)
+  await page.clock.runFor(1_100)
+  await expect(schedule).toContainText(testRadioTracks[1].title)
+  await expect(frame).toHaveAttribute('src', source)
   expect(page.context().pages()).toHaveLength(1)
 })
 
@@ -356,7 +290,7 @@ test('mobile radio shows a Spotify refusal next to the listen button', async ({ 
   await expect(page.getByText('Listening live', { exact: true })).toHaveCount(0)
 })
 
-test('radio joins the shared playlist clock and yields to article playback', async ({ page }) => {
+test('radio joins the shared playlist clock and advances', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
   const { track, end } = resolveRadioPlaylist(35_500, testRadioTracks)
   await page.clock.setFixedTime(new Date(35_500))
@@ -400,22 +334,7 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   const { track: nextTrack } = resolveRadioPlaylist(end + 400, testRadioTracks)
   await confirmPlayback({ uri: nextTrack.uri, name: nextTrack.title, artist: 'Test artist' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
-  await page.getByRole('link', { name: 'Magazine', exact: true }).click()
-  await page.getByRole('link', { name: /AC\/DC in Two Riffs/ }).click()
-  const articlePlay = page.waitForRequest('**/api/spotify/play-recent')
-  await page.getByRole('button', { name: 'Play Back in Black' }).click()
-  expect((await articlePlay).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: ['spotify:track:08mG3Y1vljYA6bvDt4Wqkj'] })
-  await confirmPlayback({ uri: 'spotify:track:08mG3Y1vljYA6bvDt4Wqkj', name: 'Back in Black', artist: 'AC/DC' })
-  await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  await page.clock.setFixedTime(new Date(end + nextTrack.durationMs + 800))
-  await page.goto('/?player=browser')
-  await expect(page.getByRole('heading', { name: 'ADHD.FM is live!' })).toBeVisible()
-  await expect(join).toBeEnabled()
-  expect(playbackRequests).toHaveLength(3)
-
-  const rejoin = page.waitForRequest('**/api/spotify/play-radio')
-  await join.click()
-  expect((await rejoin).postDataJSON()).toEqual(expected)
+  expect(playbackRequests).toHaveLength(2)
 })
 
 test('live radio recovers a lost browser device and retries a temporary playback failure', async ({ page }) => {
@@ -510,45 +429,19 @@ test('the upcoming lineup refreshes without navigation and a track click leaves 
   await expect(page).toHaveURL(/\/\?player=browser$/)
 })
 
-test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {
-  const confirmPlayback = await mockSpotifyTab(page)
-  await page.goto('/magazine')
-  await page.getByRole('link', { name: /AC\/DC in Two Riffs/ }).click()
-  await expect(page.getByRole('heading', { name: 'AC/DC in Two Riffs' })).toBeVisible()
-  const player = page.getByRole('region', { name: 'Global player' })
+test('the AC/DC article embeds both Spotify tracks in the page', async ({ page }) => {
+  await page.route('https://open.spotify.com/embed/**', route => route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' }))
+  await page.goto('/magazine/acdc-two-riffs')
   for (const [title, id] of [
     ['Highway to Hell', '2zYzyRzz6pRmhPzyfMEC8s'],
     ['Back in Black', '08mG3Y1vljYA6bvDt4Wqkj'],
   ]) {
-    const card = page.getByRole('region', { name: title, exact: true })
-    await expect(card.getByRole('link', { name: 'Track details on Spotify' })).not.toHaveAttribute('target', '_blank')
-    const uri = `spotify:track:${id}`
-    const request = page.waitForRequest('**/api/spotify/play-recent')
-    await card.getByRole('button', { name: `Play ${title}` }).click()
-    expect((await request).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri] })
-    await confirmPlayback({ uri, name: title, artist: 'AC/DC' })
-    await expect(player.getByText(title, { exact: true })).toBeVisible()
-    await expect(card.getByText('Playing in ADHD.FM')).toBeVisible()
+    const frame = page.getByTitle(title, { exact: true })
+    await frame.scrollIntoViewIfNeeded()
+    await expect(frame).toHaveAttribute('src', `https://open.spotify.com/embed/track/${id}?theme=0`)
+    await frame.contentFrame().getByRole('button', { name: 'Play' }).click()
   }
-  await player.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
-  await expect(page).toHaveURL(/\/magazine\/acdc-two-riffs$/)
-  await expect(page.locator('a[target="_blank"]')).toHaveCount(0)
-  expect(page.context().pages()).toHaveLength(1)
-})
-
-test('an accepted Spotify request without browser audio offers a retry', async ({ page }) => {
-  await mockSpotifyTab(page)
-  await page.clock.install()
-  await page.goto('/magazine/acdc-two-riffs')
-  const card = page.getByRole('region', { name: 'Highway to Hell', exact: true })
-  const response = page.waitForResponse('**/api/spotify/play-recent')
-  await card.getByRole('button', { name: 'Play Highway to Hell' }).click()
-  expect((await response).ok()).toBe(true)
-  await page.clock.runFor(250)
-  await page.clock.fastForward(10_000)
-  await expect(card.getByRole('status')).toContainText('Spotify did not start audio in this tab')
-  await expect(card.getByRole('button', { name: 'Play Highway to Hell' })).toBeEnabled()
+  await expect(page).toHaveURL(new URL(page.url()).origin + '/magazine/acdc-two-riffs')
   expect(page.context().pages()).toHaveLength(1)
 })
 
@@ -629,7 +522,7 @@ test('dark mode inverts the radio panel and badge, preserves the player, and sur
   expect(await playerColors()).toEqual(lightPlayer)
   expect(await root.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
   expect(await root.evaluate(element => element.scrollHeight)).toBeLessThanOrEqual(480)
-  await expect(page.getByRole('button', { name: 'ADHD.FM is live!' })).toBeInViewport({ ratio: 1 })
+  await expect(page.getByTitle('ADHD.FM official Spotify playlist')).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: testInfo.outputPath('radio-dark-mobile.png') })
 
   await page.getByRole('link', { name: 'Press', exact: true }).click()
@@ -685,7 +578,7 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
     await expect(page.getByText('RADIO PLAYLIST', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(height)
-    await expect(page.getByRole('button', { name: 'Listen to radio' })).toBeInViewport()
+    await expect(page.getByTitle('ADHD.FM official Spotify playlist')).toBeInViewport({ ratio: 1 })
     await expect(page.getByRole('region', { name: 'Global player' })).toBeInViewport({ ratio: 1 })
     await expect(page.locator('.radio-meter')).toHaveCount(2)
     await expect(page.locator('.radio-meters')).toBeHidden()

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps,
 import { stationName, type Article, type Block } from '../lib/content'
 import { spectrumEdges, spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
-import { radioPlaylistUrl, type RadioLineup, type RadioTrack } from '../lib/radio-playlist'
+import { radioPlaylistId, radioPlaylistUrl, type RadioLineup, type RadioTrack } from '../lib/radio-playlist'
 import { identity, palettes } from '../lib/generative'
 import { Artwork, useStation } from './station'
 import { GraphicArtwork } from './graphic-artwork'
@@ -16,14 +16,14 @@ const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone:
 const timeOf = (time: number) => broadcastTime.format(time)
 const meterBands = spectrumEdges.slice(1).map((_, index) => index)
 
-export function PublicPage({ section, articles = [], article, oauthResult, browserRadio = false }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string; browserRadio?: boolean }) {
+export function PublicPage({ section, articles = [], article, browserRadio = false }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; browserRadio?: boolean }) {
   if (section === 'radio') return <RadioPage browserRadio={browserRadio} />
-  if (article) return <ArticlePage key={article.slug} article={article} articles={articles} oauthResult={oauthResult} />
+  if (article) return <ArticlePage key={article.slug} article={article} articles={articles} />
   return <EditorialIndex key={section} section={section} articles={articles} />
 }
 
 function RadioPage({ browserRadio }: { browserRadio: boolean }) {
-  const { radioEmbedOpen, radioEmbedPlaylist, joiningEmbed, openRadioEmbed, playRadioTrack, radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
+  const { radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
   const [selectionError, setSelectionError] = useState('')
   const [startingSelection, setStartingSelection] = useState(false)
   const meters = useRef<HTMLDivElement>(null)
@@ -96,7 +96,8 @@ function RadioPage({ browserRadio }: { browserRadio: boolean }) {
         <div className="stage-info">
           <div className="stage-song">
             {!browserRadio ? <>
-              <RadioInvite type="button" disabled={joiningEmbed} onClick={openRadioEmbed} action={joiningEmbed ? 'Getting ready…' : radioEmbedPlaylist ? 'Go to player' : radioEmbedOpen ? 'Back to radio' : 'Listen to radio'} />
+              <h2>ADHD.FM</h2>
+              <SpotifyEmbed kind="playlist" id={radioPlaylistId} title="ADHD.FM official Spotify playlist" />
             </> : listeningLive && radioTrack ? <>
               <p className="section-label stage-label">NOW PLAYING</p>
               <h2>{radioTrack.title}</h2>
@@ -116,7 +117,7 @@ function RadioPage({ browserRadio }: { browserRadio: boolean }) {
           </div>
           {(!browserRadio || spotifyAccount.browserAuthorized) && <UpcomingRadio
             disabled={browserRadio && (startingSelection || spotifyBrowser.status === 'connecting')}
-            onPlay={browserRadio ? playUpcoming : playRadioTrack}
+            onPlay={browserRadio ? playUpcoming : undefined}
           />}
           {listeningLive && <div className="stage-controls">
             <div className="stage-actions"><span className="player-live-status"><span className="signal-dot" />Listening live</span></div>
@@ -140,8 +141,8 @@ function RadioInvite({ action, ...button }: ComponentProps<'button'> & { action:
   </h2>
 }
 
-function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay: (track: RadioTrack) => void }) {
-  const [lineup, setLineup] = useState<RadioLineup['upcoming']>([])
+function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay?: (track: RadioTrack) => void }) {
+  const [lineup, setLineup] = useState<RadioLineup | null>(null)
   const [unavailable, setUnavailable] = useState(false)
 
   useEffect(() => {
@@ -155,11 +156,11 @@ function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay: (track
       try {
         const response = await fetch('/api/spotify/radio-lineup', { signal: controller.signal })
         if (!response.ok) throw new Error('Lineup unavailable')
-        const { upcoming, refreshInMs } = await response.json() as RadioLineup
+        const next = await response.json() as RadioLineup
         if (controller.signal.aborted) return
-        setLineup(upcoming)
+        setLineup(next)
         setUnavailable(false)
-        timer = window.setTimeout(refresh, Math.max(100, refreshInMs))
+        timer = window.setTimeout(refresh, Math.max(100, next.refreshInMs))
       } catch {
         if (controller.signal.aborted) return
         setUnavailable(true)
@@ -181,15 +182,20 @@ function UpcomingRadio({ disabled, onPlay }: { disabled: boolean; onPlay: (track
   }, [])
 
   return <section className="radio-upcoming" aria-labelledby="radio-up-next">
-    <h3 id="radio-up-next" className="section-label">Up next</h3>
+    <h3 id="radio-up-next" className="section-label">{onPlay ? 'Up next' : 'Studio schedule · Paris time'}</h3>
     {unavailable ? <p className="radio-listening-error">Lineup temporarily unavailable.</p>
-      : lineup.length ? <ol>{lineup.map(track => <li key={track.start}>
-          <button type="button" disabled={disabled} onClick={() => onPlay(track)} aria-label={`Play ${track.title} (scheduled for ${timeOf(track.start)} Paris time)`}>
+      : lineup ? <>
+        {!onPlay && <p className="scheduled-current"><span className="mono">Scheduled now</span> <strong>{lineup.current.title}</strong></p>}
+        <ol>{lineup.upcoming.map(track => <li key={track.start}>
+          {onPlay ? <button type="button" disabled={disabled} onClick={() => onPlay(track)} aria-label={`Play ${track.title} (scheduled for ${timeOf(track.start)} Paris time)`}>
             <span className="radio-upcoming-time mono">{timeOf(track.start)}</span>
             <strong>{track.title}</strong>
             <Play size={14} fill="currentColor" aria-hidden="true" />
-          </button>
-        </li>)}</ol>
+          </button> : <div className="scheduled-row">
+            <time className="radio-upcoming-time mono" dateTime={new Date(track.start).toISOString()}>{timeOf(track.start)}</time>
+            <strong>{track.title}</strong>
+          </div>}
+        </li>)}</ol></>
       : <p className="radio-listening-error">Loading lineup…</p>}
   </section>
 }
@@ -225,13 +231,7 @@ function MagazineArtwork({ slug, animated = false }: { slug: string; animated?: 
   return <GraphicArtwork config={graphic} animated={animated} />
 }
 
-function ArticlePage({ article, articles, oauthResult }: { article: Article; articles: Article[]; oauthResult?: string }) {
-  const { spotifyAccount, enableSpotifyBrowser } = useStation()
-  const hasSpotifyTracks = article.blocks.some(block => block.type === 'embed' && spotifyItem(block.url)?.kind === 'track')
-  useEffect(() => {
-    if (hasSpotifyTracks && spotifyAccount.browserAuthorized) enableSpotifyBrowser()
-  }, [enableSpotifyBrowser, hasSpotifyTracks, spotifyAccount.browserAuthorized])
-
+function ArticlePage({ article, articles }: { article: Article; articles: Article[] }) {
   const title = article.section === 'press' ? 'Press' : 'Magazine'
   const related = articles.filter(item => item.slug !== article.slug).sort((a, b) => b.tags.filter(tag => article.tags.includes(tag)).length - a.tags.filter(tag => article.tags.includes(tag)).length).slice(0, 3)
   return <article className={`page-wrap article-page ${article.section}-page`}>
@@ -242,8 +242,7 @@ function ArticlePage({ article, articles, oauthResult }: { article: Article; art
       <Artwork src={article.art} />
     </figure>
     <div className="article-body">
-      {hasSpotifyTracks && (oauthResult === 'refused' || oauthResult === 'error') && <p role="status">Spotify connection was interrupted. Try connecting again from either track.</p>}
-      {article.blocks.map((block, index) => <ArticleBlock key={index} block={block} context={article.title} articlePath={`/${article.section}/${article.slug}`} />)}
+      {article.blocks.map((block, index) => <ArticleBlock key={index} block={block} context={article.title} />)}
       {article.tags.length > 0 && <ul className="tags" aria-label="Tags">{article.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>}
       <p className="article-demo">Demo content from {stationName}.</p>
     </div>
@@ -251,7 +250,7 @@ function ArticlePage({ article, articles, oauthResult }: { article: Article; art
   </article>
 }
 
-function ArticleBlock({ block, context, articlePath }: { block: Block; context: string; articlePath: string }) {
+function ArticleBlock({ block, context }: { block: Block; context: string }) {
   const { content, playSelection } = useStation()
   const { type, text, title, url, images, trackIds, seconds } = block
   const tracks = (trackIds ?? []).flatMap(id => content.tracks.find(track => track.id === id) ?? [])
@@ -269,7 +268,7 @@ function ArticleBlock({ block, context, articlePath }: { block: Block; context: 
   if (type === 'embed') {
     const spotify = spotifyItem(url)
     if (spotify?.kind === 'track') {
-      return <ArticleSpotifyTrack id={spotify.id} title={title || 'Spotify track'} artist={text || ''} articlePath={articlePath} />
+      return <SpotifyEmbed kind="track" id={spotify.id} title={title || 'Spotify track'} />
     }
     return <aside className="analysis">{title && <h2>{title}</h2>}<p>Audio unavailable</p></aside>
   }
@@ -294,46 +293,14 @@ function ArticleBlock({ block, context, articlePath }: { block: Block; context: 
   </div>
 }
 
-function ArticleSpotifyTrack({ id, title, artist, articlePath }: { id: string; title: string; artist: string; articlePath: string }) {
-  const { mode, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere } = useStation()
-  const [starting, setStarting] = useState(false)
-  const [error, setError] = useState('')
-  const url = `https://open.spotify.com/track/${id}`
-  const playing = mode === 'SPOTIFY' && spotifyBrowser.state?.url === url && !spotifyBrowser.state.paused
-  const ready = Boolean(spotifyBrowser.deviceId)
-
-  async function play() {
-    setError('')
-    if (!ready) return enableSpotifyBrowser()
-    setStarting(true)
-    try {
-      await playSpotifyHere([{ uri: `spotify:track:${id}`, url, title, artist }])
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Spotify playback is unavailable.')
-    } finally {
-      setStarting(false)
-    }
-  }
-
-  return <section className="listening-block article-spotify-track" aria-label={title}>
-    <div>
-      <strong>{title}</strong>
-      {artist && <p>{artist}</p>}
-      <a className="section-label" href={url}>Track details on Spotify <ArrowUpRight size={12} /></a>
-    </div>
-    {!spotifyAccount.checked ? <span className="section-label">Checking Spotify…</span>
-      : !spotifyAccount.recentEnabled ? <span className="section-label">Spotify unavailable</span>
-      : !spotifyAccount.browserAuthorized ? <form action="/api/spotify/connect" method="get">
-          <input type="hidden" name="mode" value="recent" />
-          <input type="hidden" name="returnTo" value={articlePath} />
-          <button type="submit" className="outline-button">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
-        </form>
-      : playing ? <span className="section-label">Playing in ADHD.FM</span>
-      : <button type="button" className="outline-button article-spotify-play" disabled={starting || spotifyBrowser.status === 'connecting'} onClick={play}
-          aria-label={starting ? `Starting ${title}` : spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player' : !ready ? 'Enable the ADHD.FM player' : `Play ${title}`}>
-          <Play size={16} fill="currentColor" />
-          {starting || spotifyBrowser.status === 'connecting' ? 'Starting…' : !ready ? 'Enable player' : 'Play track'}
-        </button>}
-    {(error || spotifyBrowser.error) && <p className="article-spotify-message" role="status">{error || spotifyBrowser.error}</p>}
-  </section>
+function SpotifyEmbed({ kind, id, title }: { kind: 'playlist' | 'track'; id: string; title: string }) {
+  return <iframe
+    className="spotify-native-embed"
+    src={`https://open.spotify.com/embed/${kind}/${id}?theme=0`}
+    title={title}
+    height={80}
+    loading={kind === 'track' ? 'lazy' : 'eager'}
+    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+    allowFullScreen
+  />
 }
