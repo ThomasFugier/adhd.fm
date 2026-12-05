@@ -15,7 +15,7 @@ Ouvrez [ADHD.FM](http://127.0.0.1:3000) pour consulter la grille, la presse et l
 
 Le serveur initialise `.radio-data/radio.sqlite` à la première lecture. Réglez `RADIO_DB_PATH` pour séparer des environnements ou placer la base sur un volume persistant.
 
-Sur Vercel, la démo utilise SQLite en mémoire avec les données fournies. Si les variables système Vercel sont désactivées, configurez `RADIO_DB_PATH=:memory:` dans le projet. Un Studio hébergé avec sauvegarde des modifications nécessite un stockage persistant.
+Sur Vercel, reliez un stockage **Vercel Blob privé** au projet. Le Studio conserve son catalogue SQLite dans ce stockage. Si aucun stockage n’est relié, la démo hébergée utilise SQLite en mémoire.
 
 ## Studio
 
@@ -38,16 +38,15 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 **Listen to radio** rejoint la rotation partagée de la station. L’horloge du serveur choisit le même morceau et sa position pour tous les auditeurs. L’ordre est mélangé de façon déterministe à chaque cycle. Le lecteur suit les changements de morceau en restant dans l’onglet. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend au point en cours.
 
-**Radio Studio** permet au propriétaire de créer ses playlists, d’ajouter des morceaux et de sélectionner la playlist du direct. **Save to GitHub** enregistre [radio-playlist.json](radio-playlist.json) sur `main`. Vercel utilise la nouvelle playlist au déploiement suivant. Le champ `live` désigne la playlist active. Chaque morceau contient son titre, son artiste, son lien Spotify et sa durée au format `3:08` ou `3:08.320`. La rotation initiale reprend les titres de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt).
+**Radio Studio** permet au propriétaire de créer ses playlists, d’ajouter des morceaux et de sélectionner la playlist du direct. **Save playlists** enregistre la bibliothèque dans Vercel Blob. Sélectionnez **Set live** avant d’enregistrer pour mettre une autre playlist en direct. Les lecteurs déjà actifs utilisent la nouvelle sélection au changement de titre. [radio-playlist.json](radio-playlist.json) alimente la bibliothèque initiale. Le champ `live` désigne la playlist active. Chaque morceau contient son titre, son artiste, son lien Spotify et sa durée au format `3:08` ou `3:08.320`. La rotation initiale reprend les titres de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt).
 
 ### Activer Radio Studio
 
 1. Connectez Spotify sur le site et ouvrez **Spotify account**. Dépliez **Spotify account ID** et utilisez cette valeur pour `SPOTIFY_RADIO_ADMIN_ACCOUNT_ID` dans les variables Vercel de Production.
-2. Créez une [GitHub App privée](https://github.com/settings/apps/new), désactivez le webhook et donnez-lui **Repository permissions → Contents → Read and write**. Déclarez `https://adhd-fm.vercel.app/api/spotify/radio-studio/github-callback` comme **Callback URL**. Installez l’app uniquement sur `ThomasFugier/adhd.fm`.
-3. Sur Vercel, renseignez `RADIO_GITHUB_CLIENT_ID` et le secret généré `RADIO_GITHUB_CLIENT_SECRET`. Gardez `RADIO_PLAYLIST_SOURCE=fixed`, puis redéployez. **Radio Studio** apparaît dans **Spotify account** pour le compte Spotify sélectionné. Les deux adresses Studio sont privées sur le site hébergé.
-4. Cliquez sur **Connect GitHub** et connectez un compte GitHub ayant le droit de modifier ce dépôt. Les playlists enregistrées sont versionnées dans le dépôt. La branch protection ou les règles GitHub qui imposent une pull request peuvent bloquer l’enregistrement direct.
+2. Reliez un [stockage Vercel Blob privé](https://vercel.com/docs/vercel-blob/private-storage) à l’environnement Production du projet, puis redéployez une fois.
+3. **Radio Studio** apparaît dans **Spotify account** pour le compte Spotify sélectionné. Les deux adresses Studio sont privées sur le site hébergé.
 
-La synchronisation Spotify est facultative. Avec `RADIO_PLAYLIST_SOURCE=spotify` et l’autorisation du propriétaire de la playlist, le serveur recharge ses titres depuis Spotify. Il garde la liste en cache pendant une minute et utilise les durées Spotify pour synchroniser les lecteurs. Les mises à jour sont prises en compte pendant la diffusion aux changements de titre.
+En l’absence de stockage Blob, la synchronisation Spotify est facultative. Avec `RADIO_PLAYLIST_SOURCE=spotify` et l’autorisation du propriétaire de la playlist, le serveur recharge ses titres depuis Spotify. Il garde la liste en cache pendant une minute et utilise les durées Spotify pour synchroniser les lecteurs. Les mises à jour sont prises en compte pendant la diffusion aux changements de titre.
 
 Pour activer la synchronisation, arrêtez le serveur de développement et lancez `node --env-file=.env.local scripts/authorize-radio.mjs`. Ouvrez l’adresse affichée et connectez le compte qui possède la playlist ou peut la modifier. Le callback local indiqué dans `.env.local` doit être enregistré pour l’application Spotify.
 

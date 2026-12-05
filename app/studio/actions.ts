@@ -1,25 +1,32 @@
 'use server';
 
 import { randomUUID } from 'node:crypto';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, revalidateTag } from 'next/cache';
 import { redirect } from 'next/navigation';
 import {
   getArticle, readStudioContent, removeArticle, removeShow, removeStudioUser, removeTrack,
-  writeArticle, writeSchedule, writeShow, writeStudioUser, writeTrack,
-  type StudioRole,
+  withStudioDatabase, writeArticle, writeSchedule, writeShow, writeStudioUser, writeTrack,
+  type StudioRole, type StudioUser,
 } from '../../lib/database';
 import type { Article, Slot } from '../../lib/content';
+import { publicContentTag } from '../../lib/public-content';
 import { publishRadioDay, readRadioQueue } from '../../lib/radio-queue-files';
-import { hashPassword, requireStudioRole, signIn, signOut, studioConfig } from './session';
+import { getStudioUser, hashPassword, mayAccessStudio, signIn, signOut, studioConfig } from './session';
 import { field, identifier, mediaURL, parseBlocks, versionOf } from './validate';
 
 const editorial: StudioRole[] = ['admin', 'editor', 'journalist'];
 const radio: StudioRole[] = ['admin', 'scheduler'];
 
-function finish(target: string, operation: () => void | string, refreshPublic = true): never {
+async function finish(target: string, roles: StudioRole[], operation: (user: StudioUser) => void | string, refreshPublic = true): Promise<never> {
+  if (!await mayAccessStudio()) redirect('/studio');
   let message = '';
+  let saved: string | null = target;
   try {
-    target = operation() ?? target;
+    saved = await withStudioDatabase(async () => {
+      const user = await getStudioUser();
+      if (!user || !roles.includes(user.role)) return null;
+      return operation(user) ?? target;
+    }, true);
   } catch (error) {
     message = error instanceof Error ? error.message : 'Unable to save.';
     if (message.includes('FOREIGN KEY')) message = 'This item is used in the schedule.';
@@ -27,7 +34,12 @@ function finish(target: string, operation: () => void | string, refreshPublic = 
       message = 'Unable to save.';
     }
   }
-  if (!message && refreshPublic) revalidatePath('/', 'layout');
+  if (saved === null) redirect('/studio');
+  target = saved;
+  if (!message && refreshPublic) {
+    revalidateTag(publicContentTag, { expire: 0 });
+    revalidatePath('/', 'layout');
+  }
   const query = message ? 'error=' + encodeURIComponent(message.slice(0, 250)) : 'saved=1';
   redirect(target + (target.includes('?') ? '&' : '?') + query);
 }
@@ -35,7 +47,9 @@ function finish(target: string, operation: () => void | string, refreshPublic = 
 export async function login(form: FormData) {
   const username = String(form.get('username') ?? '').trim().toLowerCase();
   const password = String(form.get('password') ?? '');
-  if (!await signIn(username, password)) redirect('/studio?error=Sign-in%20failed.');
+  const signedIn = await signIn(username, password).catch(() => null);
+  if (signedIn === null) redirect('/studio?error=Studio%20is%20temporarily%20unavailable.');
+  if (!signedIn) redirect('/studio?error=Sign-in%20failed.');
   redirect('/studio');
 }
 
@@ -45,8 +59,7 @@ export async function logout() {
 }
 
 export async function saveTrack(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=library', () => {
+  await finish('/studio?tab=library', radio, () => {
     const existing = field(form, 'id');
     const id = existing ? identifier(existing) : randomUUID();
     const duration = Number(field(form, 'duration', { required: true }));
@@ -67,8 +80,7 @@ export async function saveTrack(form: FormData) {
 }
 
 export async function deleteTrack(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=library', () => {
+  await finish('/studio?tab=library', radio, () => {
     const id = identifier(field(form, 'id'));
     if (readRadioQueue(readStudioContent()).entries.some(entry => entry.track.id === id)) {
       throw new Error('This track is used in a JSON broadcast.');
@@ -78,8 +90,7 @@ export async function deleteTrack(form: FormData) {
 }
 
 export async function saveShow(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=radio', () => {
+  await finish('/studio?tab=radio', radio, () => {
     const existing = field(form, 'id');
     writeShow({
       id: existing ? identifier(existing) : randomUUID(),
@@ -91,8 +102,7 @@ export async function saveShow(form: FormData) {
 }
 
 export async function deleteShow(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=radio', () => {
+  await finish('/studio?tab=radio', radio, () => {
     const id = identifier(field(form, 'id'));
     if (readRadioQueue(readStudioContent()).entries.some(entry => entry.show.id === id)) {
       throw new Error('This show is used in a JSON broadcast.');
@@ -102,8 +112,7 @@ export async function deleteShow(form: FormData) {
 }
 
 export async function saveSchedule(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=radio', () => {
+  await finish('/studio?tab=radio', radio, () => {
     const values: unknown = JSON.parse(field(form, 'slots', { max: 60_000, required: true }));
     if (!Array.isArray(values) || !values.length || values.length > 200) throw new Error('The schedule must contain 1 to 200 slots.');
     const slots: Slot[] = values.map(value => ({
@@ -121,8 +130,7 @@ export async function saveSchedule(form: FormData) {
 }
 
 export async function scheduleRadioDay(form: FormData) {
-  await requireStudioRole(radio);
-  finish('/studio?tab=radio', () => {
+  await finish('/studio?tab=radio', radio, () => {
     const raw = field(form, 'startsAt', { required: true });
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) throw new Error('Invalid broadcast date.');
     const startsAt = raw + ':00Z';
@@ -140,11 +148,10 @@ function mayEdit(article: Article | undefined, user: { username: string; role: S
 }
 
 export async function saveArticle(form: FormData) {
-  const user = await requireStudioRole(editorial);
   const currentSlug = String(form.get('currentSlug') ?? '').slice(0, 90);
   const tab = form.get('section') === 'magazine' ? 'magazine' : 'press';
   const target = '/studio?tab=' + tab + '&article=' + encodeURIComponent(currentSlug || 'new');
-  finish(target, () => {
+  await finish(target, editorial, user => {
     const previous = currentSlug ? getArticle(identifier(currentSlug)) : undefined;
     if (field(form, 'version') !== versionOf(previous)) throw new Error('The article has changed since you opened it.');
     mayEdit(previous, user);
@@ -173,9 +180,8 @@ export async function saveArticle(form: FormData) {
 }
 
 export async function deleteArticle(form: FormData) {
-  const user = await requireStudioRole(editorial);
   const tab = form.get('section') === 'magazine' ? 'magazine' : 'press';
-  finish('/studio?tab=' + tab, () => {
+  await finish('/studio?tab=' + tab, editorial, user => {
     const slug = identifier(field(form, 'slug'));
     const previous = getArticle(slug);
     if (!previous || field(form, 'version') !== versionOf(previous)) {
@@ -187,8 +193,7 @@ export async function deleteArticle(form: FormData) {
 }
 
 export async function saveUser(form: FormData) {
-  await requireStudioRole(['admin']);
-  finish('/studio?tab=users', () => {
+  await finish('/studio?tab=users', ['admin'], () => {
     const username = field(form, 'username').toLowerCase();
     const role = field(form, 'role') as StudioRole;
     const password = field(form, 'password', { raw: true });
@@ -200,8 +205,7 @@ export async function saveUser(form: FormData) {
 }
 
 export async function deleteUser(form: FormData) {
-  const user = await requireStudioRole(['admin']);
-  finish('/studio?tab=users', () => {
+  await finish('/studio?tab=users', ['admin'], user => {
     const username = field(form, 'username');
     if (username === user.username || username === studioConfig()?.username) throw new Error('This account cannot be deleted here.');
     removeStudioUser(username);

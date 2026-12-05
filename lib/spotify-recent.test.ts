@@ -6,9 +6,15 @@ import library from '../radio-playlist.json'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
 import { radioOwnerCookie, signRadioOwner, verifyRadioOwner } from './radio-owner'
+import { BlobWriteConflict, readPrivateBlob, writePrivateBlob } from './server-blob'
 
 vi.mock('server-only', () => ({}))
-vi.mock('next/cache', () => ({ unstable_cache: (read: () => unknown) => read }))
+vi.mock('next/cache', () => ({ unstable_cache: (read: () => unknown) => read, revalidateTag: vi.fn() }))
+vi.mock('./server-blob', async importOriginal => ({
+  ...await importOriginal<typeof import('./server-blob')>(),
+  readPrivateBlob: vi.fn(),
+  writePrivateBlob: vi.fn(),
+}))
 
 const origin = 'http://127.0.0.1:3000'
 const callback = `${origin}/api/spotify/callback`
@@ -62,11 +68,15 @@ beforeEach(() => {
   vi.stubEnv('SPOTIFY_REDIRECT_URI', callback)
   vi.stubEnv('SPOTIFY_SESSION_SECRET', 'test-secret-with-more-than-thirty-two-characters')
   vi.stubEnv('SPOTIFY_RECENT_MODE', 'true')
+  vi.stubEnv('BLOB_STORE_ID', '')
+  vi.stubEnv('BLOB_READ_WRITE_TOKEN', '')
   vi.stubGlobal('fetch', transport)
 })
 
 afterEach(() => {
   transport.mockReset()
+  vi.mocked(readPrivateBlob).mockReset()
+  vi.mocked(writePrivateBlob).mockReset()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -82,13 +92,11 @@ function studio(action: string, cookie = '', search = '', body?: object, from = 
 describe('Radio Studio', () => {
   beforeEach(() => {
     vi.stubEnv('SPOTIFY_RADIO_ADMIN_ACCOUNT_ID', 'owner-account')
-    vi.stubEnv('RADIO_GITHUB_CLIENT_ID', 'github-test-app')
-    vi.stubEnv('RADIO_GITHUB_CLIENT_SECRET', 'github-test-secret')
-    vi.stubEnv('RADIO_PLAYLIST_SOURCE', 'fixed')
+    vi.stubEnv('BLOB_STORE_ID', 'test-store')
   })
 
-  it('requires the immutable owner identity for GitHub OAuth and playlist writes', async () => {
-    expect((await studio('github-connect')).status).toBe(404)
+  it('requires the immutable owner identity for playlist reads and writes', async () => {
+    expect((await studio('library')).status).toBe(404)
     const cookie = await connect()
     transport.mockResolvedValueOnce(Response.json({ id: 'owner-account', account_id: 'listener-account' }))
     const identity = await studio('identity', cookie)
@@ -96,12 +104,12 @@ describe('Radio Studio', () => {
     expect(identity.cookies.get(radioOwnerCookie)?.maxAge).toBe(0)
     const session = identity.cookies.get('ho_spotify')!
     const listener = `${session.name}=${session.value}`
-    expect((await studio('github-connect', listener)).status).toBe(404)
+    expect((await studio('library', listener)).status).toBe(404)
     expect((await studio('library', listener, '', { library })).status).toBe(404)
-    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me', expect.anything())
+    expect(readPrivateBlob).not.toHaveBeenCalled()
   })
 
-  it('verifies GitHub OAuth state and writes only the selected library file with its expected revision', async () => {
+  it('stores the active playlist privately and rejects concurrent changes', async () => {
     const cookie = await connect()
     transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
     const identity = await studio('identity', cookie)
@@ -114,43 +122,31 @@ describe('Radio Studio', () => {
     expect(verifyRadioOwner(proof.value.slice(0, -1))).toBe(false)
     const session = identity.cookies.get('ho_spotify')!
     const owner = `${session.name}=${session.value}`
-    expect((await (await studio('library', owner)).json()).githubConnected).toBe(false)
 
-    const login = await studio('github-connect', owner)
-    const pending = login.cookies.get('ho_radio_github_state')!
-    const auth = new URL(login.headers.get('Location')!)
-    expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
-    const connecting = `${owner}; ${pending.name}=${pending.value}`
-    const rejected = await studio('github-callback', connecting, '?state=invalid&code=fake')
-    expect(new URL(rejected.headers.get('Location')!).searchParams.get('error')).toBe('github-auth')
-
-    transport.mockResolvedValueOnce(Response.json({ access_token: 'ghu_test', expires_in: 28_800 }))
-    const approved = await studio('github-callback', connecting, `?state=${auth.searchParams.get('state')}&code=fake`)
-    const github = approved.cookies.get('ho_radio_github')!
-    expect(github.httpOnly).toBe(true)
-    const connected = `${owner}; ${github.name}=${github.value}`
-    const sha = 'a'.repeat(40)
-    const nextSha = 'b'.repeat(40)
-    const change = { sha, library: { ...library, live: 'night', playlists: [
-      ...library.playlists, { id: 'night', name: 'Night radio', tracks: [library.playlists[0].tracks[0]] },
+    vi.mocked(readPrivateBlob).mockResolvedValueOnce(null)
+    expect(await (await studio('library', owner)).json()).toEqual({ revision: null, library })
+    const selectedTrack = { title: 'Special track', artist: 'AC/DC', url: 'https://open.spotify.com/track/2zYzyRzz6pRmhPzyfMEC8s', duration: '3:28' }
+    const change = { revision: null, library: { ...library, live: 'night', playlists: [
+      ...library.playlists, { id: 'night', name: 'Night radio', tracks: [selectedTrack] },
     ] } }
-    expect((await studio('library', connected, '', change, 'https://other.invalid')).status).toBe(404)
-    expect((await studio('library', connected, '', { ...change, library: { ...library, live: 'missing' } })).status).toBe(400)
+    expect((await studio('library', owner, '', change, 'https://other.invalid')).status).toBe(404)
+    expect((await studio('library', owner, '', { ...change, library: { ...library, live: 'missing' } })).status).toBe(400)
 
-    transport.mockResolvedValueOnce(Response.json({ sha, encoding: 'base64', content: Buffer.from(JSON.stringify(library)).toString('base64') }))
-    expect(await (await studio('library', connected)).json()).toMatchObject({ sha, library })
-    transport.mockResolvedValueOnce(Response.json({ content: { sha: nextSha } }))
-    expect(await (await studio('library', connected, '', change)).json()).toEqual({ sha: nextSha, library: change.library })
-    const [url, options] = transport.mock.lastCall!
-    expect(url).toBe('https://api.github.com/repos/ThomasFugier/adhd.fm/contents/radio-playlist.json')
-    expect(options?.method).toBe('PUT')
-    const commit = JSON.parse(String(options?.body))
-    expect(commit).toMatchObject({ sha, branch: 'main' })
-    expect(JSON.parse(Buffer.from(commit.content, 'base64').toString('utf8'))).toEqual(change.library)
+    const revision = 'new-etag'
+    vi.mocked(writePrivateBlob).mockResolvedValueOnce(revision)
+    expect(await (await studio('library', owner, '', change)).json()).toEqual({ revision, library: change.library })
+    expect(writePrivateBlob).toHaveBeenLastCalledWith('radio/playlists.json', expect.stringContaining('Special track'), undefined)
+    vi.mocked(readPrivateBlob).mockResolvedValueOnce({ revision, body: Buffer.from(JSON.stringify(change.library)) })
+    expect(await (await studio('library', owner)).json()).toEqual({ revision, library: change.library })
 
-    transport.mockResolvedValueOnce(new Response(null, { status: 409 }))
-    expect((await studio('library', connected, '', change)).status).toBe(409)
-    const signOut = new NextRequest(origin + '/api/spotify/disconnect', { method: 'POST', headers: { origin, cookie: connected } })
+    vi.mocked(readPrivateBlob).mockResolvedValueOnce({ revision, body: Buffer.from(JSON.stringify(change.library)) })
+    expect(await (await get('radio-lineup', '', owner)).json()).toMatchObject({
+      upcoming: Array.from({ length: 3 }, () => ({ title: 'Special track', uri: 'spotify:track:2zYzyRzz6pRmhPzyfMEC8s' })),
+    })
+    vi.mocked(writePrivateBlob).mockRejectedValueOnce(new BlobWriteConflict())
+    expect((await studio('library', owner, '', change)).status).toBe(409)
+
+    const signOut = new NextRequest(origin + '/api/spotify/disconnect', { method: 'POST', headers: { origin, cookie: owner } })
     const signedOut = await POST(signOut, { params: Promise.resolve({ action: 'disconnect' }) })
     expect(signedOut.cookies.get(radioOwnerCookie)).toMatchObject({ path: '/', maxAge: 0 })
   })

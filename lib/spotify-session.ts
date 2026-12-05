@@ -6,6 +6,8 @@ import { NextResponse } from 'next/server'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
 import { isRadioOwner, radioOwnerCookie, signRadioOwner } from './radio-owner'
+import { readLivePlaylist } from './radio-library-storage'
+import { blobStorageEnabled } from './server-blob'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -53,14 +55,14 @@ function assertSpotifyResponse(response: Response) {
   if (!response.ok) throw new SpotifyRequestError(response.status, response.headers.get('Retry-After'))
 }
 
-export function seal(data: unknown, key: Buffer) {
+function seal(data: unknown, key: Buffer) {
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
   const encrypted = Buffer.concat([cipher.update(JSON.stringify(data), 'utf8'), cipher.final()])
   return Buffer.concat([iv, cipher.getAuthTag(), encrypted]).toString('base64url')
 }
 
-export function open(value: string | undefined, key: Buffer): unknown {
+function open(value: string | undefined, key: Buffer): unknown {
   if (!value) return null
   try {
     const data = Buffer.from(value, 'base64url')
@@ -129,7 +131,6 @@ export async function finishSpotify(config: Config, query: URLSearchParams, cook
       const session = await tokenRequest(config, { grant_type: 'authorization_code', code, redirect_uri: config.uri.href, code_verifier: pending.data.verifier })
       result = redirectHome(config, 'connected', recent, returnTo)
       saveSpotify(result, config, session)
-      clearRadioGitHubCookies(result)
       clearRadioOwner(result, config)
     } catch { result = redirectHome(config, 'error', recent, returnTo) }
   }
@@ -145,10 +146,6 @@ export async function checkSpotify(config: Config, cookie?: string) {
   return { session, refreshed: true }
 }
 
-export const radioGitHubCookie = 'ho_radio_github'
-export const radioGitHubPendingCookie = 'ho_radio_github_state'
-export const radioGitHubPath = '/api/spotify/radio-studio'
-
 export async function spotifyAccountIdentity(session: Session) {
   if (session.accountId !== undefined || !session.scopes?.includes('user-read-private')) return session.accountId
   const response = await fetch('https://api.spotify.com/v1/me', {
@@ -160,12 +157,6 @@ export async function spotifyAccountIdentity(session: Session) {
   const { account_id } = z.object({ account_id: z.string().min(1).optional() }).parse(await response.json())
   session.accountId = account_id ?? null
   return session.accountId
-}
-
-function clearRadioGitHubCookies(response: NextResponse) {
-  for (const cookie of [radioGitHubCookie, radioGitHubPendingCookie]) {
-    response.cookies.set(cookie, '', { path: radioGitHubPath, maxAge: 0 })
-  }
 }
 
 export function clearRadioOwner(response: NextResponse, config: Config) {
@@ -187,7 +178,6 @@ export function saveRadioOwner(response: NextResponse, config: Config, accountId
 export function clearSpotify(config: Config, recent = false) {
   const result = redirectHome(config, 'disconnected', recent)
   result.cookies.set(sessionCookie, '', cookieOptions(config, 0))
-  clearRadioGitHubCookies(result)
   clearRadioOwner(result, config)
   result.cookies.set(pendingCookie, '', cookieOptions(config, 0))
   return result
@@ -318,9 +308,13 @@ const cachedRadioPlaylist = unstable_cache(readRadioPlaylist, ['spotify-radio-pl
 export class RadioPlaylistError extends Error {}
 
 async function radioPlaylist() {
-  const tracks = process.env.RADIO_PLAYLIST_SOURCE === 'spotify' && process.env.SPOTIFY_RADIO_REFRESH_TOKEN
-    ? await cachedRadioPlaylist().catch(() => { throw new RadioPlaylistError('The Spotify radio playlist is temporarily unavailable.') })
-    : fixedRadioTracks
+  let tracks: readonly RadioTrack[] = fixedRadioTracks
+  try {
+    if (blobStorageEnabled()) tracks = await readLivePlaylist()
+    else if (process.env.RADIO_PLAYLIST_SOURCE === 'spotify' && process.env.SPOTIFY_RADIO_REFRESH_TOKEN) tracks = await cachedRadioPlaylist()
+  } catch {
+    throw new RadioPlaylistError('The radio playlist is temporarily unavailable.')
+  }
   if (!tracks.length) throw new RadioPlaylistError('The Spotify radio playlist has no playable tracks.')
   return tracks
 }

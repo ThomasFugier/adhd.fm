@@ -35,9 +35,14 @@ export function readRadioLibrary(value: unknown): RadioLibrary {
   } : value)
 }
 
-const library = readRadioLibrary(rotation)
-export const fixedRadioTracks: readonly RadioTrack[] = library.playlists.find(playlist => playlist.id === library.live)!.tracks.map(
-  ({ title, artist, url, duration }) => ({
-    title, artist, uri: `spotify:track:${new URL(url).pathname.slice(-22)}`, durationMs: durationMilliseconds(duration),
-  }),
-)
+export const initialRadioLibrary = readRadioLibrary(rotation)
+
+export function tracksForLivePlaylist(library: RadioLibrary): readonly RadioTrack[] {
+  return library.playlists.find(playlist => playlist.id === library.live)!.tracks.map(
+    ({ title, artist, url, duration }) => ({
+      title, artist, uri: `spotify:track:${new URL(url).pathname.slice(-22)}`, durationMs: durationMilliseconds(duration),
+    }),
+  )
+}
+
+export const fixedRadioTracks = tracksForLivePlaylist(initialRadioLibrary)

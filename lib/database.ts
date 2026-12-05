@@ -1,13 +1,19 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { BlobWriteConflict, blobStorageEnabled, readPrivateBlob, writePrivateBlob } from './server-blob';
 import { acdcListeningArticle, demoContent, type Article, type Block, type Content, type Show, type Slot, type Track } from './content';
 
 export type StudioRole = 'admin' | 'editor' | 'journalist' | 'scheduler';
 export type StudioUser = { username: string; role: StudioRole };
 
 let connection: DatabaseSync | undefined;
+const studioDatabase = new AsyncLocalStorage<DatabaseSync>();
+const studioSnapshot = 'studio/catalog.sqlite';
 
 // Fingerprints of the original French seed rows, excluding anything saved by the user.
 const legacyDemoFingerprints: Record<string, string> = {
@@ -52,16 +58,23 @@ function migrateEnglishDemo(db: DatabaseSync) {
 }
 
 function database() {
+  const request = studioDatabase.getStore();
+  if (request) return request;
   if (connection) return connection;
   // Vercel's read-only application directory cannot hold the local SQLite file.
   const configuredPath = process.env.RADIO_DB_PATH || (process.env.VERCEL === '1' ? ':memory:' : undefined);
   const path = configuredPath === ':memory:' ? configuredPath : resolve(/* turbopackIgnore: true */ configuredPath || '.radio-data/radio.sqlite');
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  connection = openDatabase(path, 'WAL');
+  return connection;
+}
+
+function openDatabase(path: string, journal: 'WAL' | 'DELETE') {
   const db = new DatabaseSync(path);
   try {
     db.exec(`
       PRAGMA busy_timeout = 5000;
-      PRAGMA journal_mode = WAL;
+      PRAGMA journal_mode = ${journal};
       PRAGMA foreign_keys = ON;
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS tracks (id TEXT PRIMARY KEY, data TEXT NOT NULL);
@@ -107,11 +120,44 @@ function database() {
         db.exec("INSERT INTO settings (key, value) VALUES ('acdc_article_v1', 'applied')");
       }
     });
-    connection = db;
     return db;
   } catch (error) {
     db.close();
     throw error;
+  }
+}
+
+export async function withStudioDatabase<T>(operation: () => T | Promise<T>, write = false): Promise<T> {
+  if (!blobStorageEnabled() || studioDatabase.getStore()) return operation();
+  const tempRoot = resolve(tmpdir());
+  const snapshot = await readPrivateBlob(studioSnapshot);
+  const directory = await mkdtemp(join(tempRoot, 'adhd-fm-studio-'));
+  const file = join(directory, 'catalog.sqlite');
+  try {
+    if (snapshot) await writeFile(file, snapshot.body);
+    // A standalone snapshot must contain every committed change without WAL sidecars.
+    const db = openDatabase(file, 'DELETE');
+    let result: T;
+    let changed: boolean;
+    try {
+      const changes = db.prepare('SELECT total_changes() AS count');
+      const before = changes.get()?.count;
+      result = await studioDatabase.run(db, operation);
+      changed = write && changes.get()?.count !== before;
+    } finally {
+      db.close();
+    }
+    if (changed) {
+      try {
+        await writePrivateBlob(studioSnapshot, await readFile(file), snapshot?.revision);
+      } catch (error) {
+        if (error instanceof BlobWriteConflict) throw new Error('Studio changed while you were editing. Reload before saving again.');
+        throw new Error('Could not save your changes to Vercel.');
+      }
+    }
+    return result;
+  } finally {
+    if (dirname(directory) === tempRoot) await rm(directory, { recursive: true, force: true });
   }
 }
 

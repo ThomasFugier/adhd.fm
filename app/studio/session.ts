@@ -1,8 +1,7 @@
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { radioOwnerCookie, verifyRadioOwner } from '../../lib/radio-owner';
-import { clearLoginAttempts, findStudioUser, registerLoginAttempt, type StudioRole, type StudioUser } from '../../lib/database';
+import { clearLoginAttempts, findStudioUser, registerLoginAttempt, withStudioDatabase, type StudioUser } from '../../lib/database';
 
 const cookieName = 'radio-studio-session';
 const sessionSeconds = 8 * 60 * 60;
@@ -39,16 +38,19 @@ export async function mayAccessStudio() {
 export async function signIn(username: string, password: string) {
   if (!await mayAccessStudio()) return false;
   const config = studioConfig();
-  if (!config || !/^[a-z0-9._@+-]{1,100}$/.test(username) || password.length > 200 ||
-      !registerLoginAttempt(username)) return false;
-  const stored = username === config.username ? undefined : findStudioUser(username);
-  const credential = username === config.username ? config.password : stored?.passwordHash;
-  const [salt, expected] = stored?.passwordHash.split('.') ?? ['radio-studio-dummy-salt', ''];
-  const matched = equal(scryptSync(password, salt, 64).toString('hex'), expected);
-  const allowed = username === config.username ? equal(config.password, password) : matched;
-  if (!allowed || !credential) return false;
-
-  clearLoginAttempts(username);
+  if (!config || !/^[a-z0-9._@+-]{1,100}$/.test(username) || password.length > 200) return false;
+  const credential = await withStudioDatabase(() => {
+    if (!registerLoginAttempt(username)) return undefined;
+    const stored = username === config.username ? undefined : findStudioUser(username);
+    const passwordHash = username === config.username ? config.password : stored?.passwordHash;
+    const [salt, expected] = stored?.passwordHash.split('.') ?? ['radio-studio-dummy-salt', ''];
+    const matched = equal(scryptSync(password, salt, 64).toString('hex'), expected);
+    const allowed = username === config.username ? equal(config.password, password) : matched;
+    if (!allowed || !passwordHash) return undefined;
+    clearLoginAttempts(username);
+    return passwordHash;
+  }, true);
+  if (!credential) return false;
   const expires = Date.now() + sessionSeconds * 1000;
   const payload = Buffer.from(JSON.stringify({ username, expires })).toString('base64url');
   const cookieJar = await cookies();
@@ -85,10 +87,4 @@ export async function getStudioUser(): Promise<StudioUser | undefined> {
   } catch {
     return undefined;
   }
-}
-
-export async function requireStudioRole(roles: StudioRole[]) {
-  const user = await getStudioUser();
-  if (!user || !roles.includes(user.role)) redirect('/studio');
-  return user;
 }

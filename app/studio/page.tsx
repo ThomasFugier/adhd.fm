@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { listStudioUsers, readStudioContent, type StudioRole, type StudioUser } from '../../lib/database';
+import { listStudioUsers, readStudioContent, withStudioDatabase, type StudioRole, type StudioUser } from '../../lib/database';
 import type { Article, Content, Show, Track } from '../../lib/content';
 import { readRadioQueue } from '../../lib/radio-queue-files';
 import {
@@ -189,8 +189,7 @@ function Editorial({ content, tab, selection, user }: {
   </>;
 }
 
-function Accounts({ current }: { current: StudioUser }) {
-  const users = listStudioUsers();
+function Accounts({ current, users }: { current: StudioUser; users: StudioUser[] }) {
   return <section className="studio-panel">
     <h2>Accounts and roles</h2>
     <ul className="studio-list">
@@ -221,10 +220,14 @@ export default async function StudioPage({ searchParams }: {
   searchParams: Promise<{ tab?: string; article?: string; saved?: string; error?: string }>;
 }) {
   if (!await mayAccessStudio()) notFound();
-  const [query, user] = await Promise.all([searchParams, getStudioUser()]);
-  const tabs = navigation.filter(tab => tab.roles.some(role => role === user?.role));
-  const tab = tabs.find(item => item.id === query.tab) ?? tabs[0];
-  const content = user && tab?.id !== 'users' ? readStudioContent() : undefined;
+  const query = await searchParams;
+  const { user, tabs, tab, content, users } = await withStudioDatabase(async () => {
+    const user = await getStudioUser();
+    const tabs = navigation.filter(tab => tab.roles.some(role => role === user?.role));
+    const tab = tabs.find(item => item.id === query.tab) ?? tabs[0];
+    const content = user && tab?.id !== 'users' ? readStudioContent() : undefined;
+    return { user, tabs, tab, content, users: tab?.id === 'users' ? listStudioUsers() : [] };
+  });
 
   return <div className="studio">
     <header className="studio-header">
@@ -248,7 +251,7 @@ export default async function StudioPage({ searchParams }: {
         <TrackForm />
         {content.tracks.map(track => <TrackForm track={track} key={track.id} />)}
       </section>}
-      {tab?.id === 'users' && <Accounts current={user} />}
+      {tab?.id === 'users' && <Accounts current={user} users={users} />}
     </main>}
   </div>;
 }

@@ -7,12 +7,10 @@ import type { RadioLibrary } from '../../lib/radio-rotation'
 const endpoint = '/api/spotify/radio-studio'
 type Playlist = RadioLibrary['playlists'][number]
 type Track = Playlist['tracks'][number]
-type Catalog = { library: RadioLibrary; sha: string }
-type Connection = { githubConfigured: boolean; githubConnected: boolean }
+type Catalog = { library: RadioLibrary; revision: string | null }
 const blankTrack: Track = { title: '', artist: '', url: '', duration: '' }
 
 export function RadioStudioEditor() {
-  const [connection, setConnection] = useState<Connection | null>(null)
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [selectedId, setSelectedId] = useState('')
   const [saving, setSaving] = useState(false)
@@ -29,23 +27,13 @@ export function RadioStudioEditor() {
           window.location.replace('/recent')
           return
         }
-        const result = await response.json() as Connection & Partial<Catalog> & { error?: string }
+        const result = await response.json() as Catalog & { error?: string }
         if (controller.signal.aborted) return
-        if (!response.ok) {
-          setConnection({ githubConfigured: true, githubConnected: false })
-          setError(result.error ?? 'Could not load the radio library.')
-          return
-        }
-        setConnection(result)
-        if (result.library && result.sha) {
-          setCatalog({ library: result.library, sha: result.sha })
-          setSelectedId(result.library.live)
-        }
-        if (new URLSearchParams(location.search).get('error') === 'github-auth') {
-          setError('GitHub sign-in did not finish. Try connecting again.')
-        }
-      } catch {
-        if (!controller.signal.aborted) setError('Could not load Radio Studio. Try reloading this page.')
+        if (!response.ok) throw new Error(result.error ?? 'Could not load the radio library.')
+        setCatalog(result)
+        setSelectedId(result.library.live)
+      } catch (problem) {
+        if (!controller.signal.aborted) setError(problem instanceof Error ? problem.message : 'Could not load Radio Studio.')
       }
     }
     void load()
@@ -96,13 +84,13 @@ export function RadioStudioEditor() {
       if (!response.ok) throw new Error(result.error ?? 'Could not save your playlists.')
       setCatalog(result)
       setDirty(false)
-      setStatus('Saved on GitHub. The live playlist will update after Vercel deploys.')
+      setStatus('Playlists saved. The live selection updates at the next track change.')
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : 'Could not save your playlists.')
     } finally { setSaving(false) }
   }
 
-  if (!connection) return error ? <p role="alert">{error}</p> : null
+  if (!catalog && !error) return null
   const active = catalog?.library.playlists.find(playlist => playlist.id === selectedId)
   return <div className="studio">
     <header className="studio-header">
@@ -113,13 +101,6 @@ export function RadioStudioEditor() {
       <h1>Radio Studio</h1>
       {error && <p className="studio-feedback studio-error" role="alert">{error}</p>}
       {status && <p className="studio-feedback" role="status">{status}</p>}
-      {!connection.githubConfigured
-        ? <p className="studio-feedback">Configure the GitHub App to publish playlists.</p>
-        : <form action={endpoint + '/github-connect'} method="get">
-            <button type="submit" className={connection.githubConnected ? 'studio-secondary' : 'studio-primary'}>
-              {connection.githubConnected ? 'Reconnect GitHub' : 'Connect GitHub'}
-            </button>
-          </form>}
       {catalog && active && <form onSubmit={save} className="studio-form studio-panel">
         <fieldset className="studio-form radio-studio-fields" disabled={saving}>
           <div className="studio-spread">
@@ -156,7 +137,7 @@ export function RadioStudioEditor() {
           <div className="studio-inline">
             <button type="button" className="studio-secondary" disabled={active.tracks.length >= 150}
               onClick={() => editPlaylist(playlist => ({ ...playlist, tracks: [...playlist.tracks, blankTrack] }))}>Add track</button>
-            <button type="submit" className="studio-primary" disabled={!dirty}>{saving ? 'Saving…' : 'Save to GitHub'}</button>
+            <button type="submit" className="studio-primary" disabled={!dirty}>{saving ? 'Saving…' : 'Save playlists'}</button>
           </div>
         </fieldset>
       </form>}
