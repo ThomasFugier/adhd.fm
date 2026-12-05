@@ -125,6 +125,39 @@ async function mockSpotifyTab(page: Page) {
     page.evaluate(detail => window.dispatchEvent(new CustomEvent('confirm-test-spotify-playback', { detail })), track)
 }
 
+test('Radio Studio creates a playlist, selects it for live and saves it to GitHub', async ({ page }) => {
+  const sha = 'a'.repeat(40)
+  await page.route('**/api/spotify/radio-studio/library', route => {
+    if (route.request().method() === 'PUT') {
+      return route.fulfill({ json: { ...route.request().postDataJSON(), sha: 'b'.repeat(40) } })
+    }
+    return route.fulfill({
+      json: {
+        githubConfigured: true, githubConnected: true, sha,
+        library: {
+          live: 'original',
+          playlists: [{ id: 'original', name: 'Radio', tracks: [{ title: 'What You Want', artist: 'Angèle, Justice', url: 'https://open.spotify.com/track/7J4dPn4Xg9Op0e8N2tjqkX', duration: '3:08.320' }] }],
+        },
+      },
+    })
+  })
+  await page.goto('/radio-studio')
+  await page.getByRole('button', { name: 'New playlist' }).click()
+  await page.getByLabel('Playlist name').fill('Night radio')
+  await page.getByRole('button', { name: 'Add track' }).click()
+  await page.getByLabel('Track title').fill('Genesis')
+  await page.getByLabel('Artist').fill('Justice')
+  await page.getByLabel('Spotify song link').fill('https://open.spotify.com/track/4wSmqFg31t6LsQWtzYAJob')
+  await page.getByLabel('Duration').fill('3:55')
+  await page.getByRole('button', { name: 'Set live' }).click()
+  const save = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/radio-studio/library'))
+  await page.getByRole('button', { name: 'Save to GitHub' }).click()
+  const payload = (await save).postDataJSON()
+  expect(payload.sha).toBe(sha)
+  expect(payload.library.playlists.find((playlist: { id: string }) => playlist.id === payload.library.live).name).toBe('Night radio')
+  await expect(page.getByRole('status')).toContainText('Saved on GitHub.')
+})
+
 test('a Spotify SDK connection without a ready event can be retried on Radio', async ({ page }) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },

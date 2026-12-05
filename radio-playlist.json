@@ -1,104 +1,113 @@
-[
-  {
-    "title": "What You Want",
-    "artist": "Angèle, Justice",
-    "url": "https://open.spotify.com/track/7J4dPn4Xg9Op0e8N2tjqkX",
-    "duration": "3:08.320"
-  },
-  {
-    "title": "Genesis",
-    "artist": "Justice",
-    "url": "https://open.spotify.com/track/4wSmqFg31t6LsQWtzYAJob",
-    "duration": "3:54.960"
-  },
-  {
-    "title": "Let There Be Light",
-    "artist": "Justice",
-    "url": "https://open.spotify.com/track/7LG6dQGMIDFKV1SazzWGjK",
-    "duration": "4:55.946"
-  },
-  {
-    "title": "D.A.N.C.E.",
-    "artist": "Justice",
-    "url": "https://open.spotify.com/track/33yAEqzKXexYM3WlOYtTfQ",
-    "duration": "4:02.266"
-  },
-  {
-    "title": "Newjack",
-    "artist": "Justice",
-    "url": "https://open.spotify.com/track/64KZZUapCQHba7jibt5yYQ",
-    "duration": "3:36.893"
-  },
-  {
-    "title": "Summertime Sadness",
-    "artist": "Lana Del Rey",
-    "url": "https://open.spotify.com/track/1FEiijYPJtyswChfcpv3p0",
-    "duration": "4:24.773"
-  },
-  {
-    "title": "Impala",
-    "artist": "Adèle Castillon, Videoclub",
-    "url": "https://open.spotify.com/track/1RcD8Oly1JH5G4MdjheoY0",
-    "duration": "2:10.720"
-  },
-  {
-    "title": "Nightcall",
-    "artist": "Kavinsky, Angèle, Phoenix",
-    "url": "https://open.spotify.com/track/2KejCKgm7l3uefW9cFt8cH",
-    "duration": "2:59.306"
-  },
-  {
-    "title": "La Seine - Extrait de la bande originale un monstre à Paris",
-    "artist": "Vanessa Paradis, -M-",
-    "url": "https://open.spotify.com/track/4B6XjmOWI55np7y4MUTXDu",
-    "duration": "2:47.520"
-  },
-  {
-    "title": "J'suis pas d'ici",
-    "artist": "Thomas Dutronc",
-    "url": "https://open.spotify.com/track/4p1jq0itFZ9DLtVU6HCYdr",
-    "duration": "2:10.186"
-  },
-  {
-    "title": "Amour plastique",
-    "artist": "Videoclub, Adèle Castillon, Mattyeux",
-    "url": "https://open.spotify.com/track/269XSeQhDrWEotMALJaACW",
-    "duration": "3:46.026"
-  },
-  {
-    "title": "VHS",
-    "artist": "Mattyeux, Videoclub",
-    "url": "https://open.spotify.com/track/0sdCzUNGQZHL6pE0puBOfN",
-    "duration": "3:15.163"
-  },
-  {
-    "title": "Tatiana",
-    "artist": "La Femme",
-    "url": "https://open.spotify.com/track/41SMLBWXZM2qCenx23mPSh",
-    "duration": "2:43.506"
-  },
-  {
-    "title": "Death Suite - Erol Alkan Edit",
-    "artist": "Erol Alkan, Boys Noize",
-    "url": "https://open.spotify.com/track/4rs9xA4ZQpDvCQ7JPPejNC",
-    "duration": "5:58.840"
-  },
-  {
-    "title": "Cthulhu Sleeps",
-    "artist": "deadmau5",
-    "url": "https://open.spotify.com/track/0YTncYSKRQ4RDT74irOJtt",
-    "duration": "10:34.668"
-  },
-  {
-    "title": "Bad Selection",
-    "artist": "deadmau5",
-    "url": "https://open.spotify.com/track/0uyDGyDGjAeiBzd7fHnIOB",
-    "duration": "5:32.695"
-  },
-  {
-    "title": "PLAY SOME RECORDS",
-    "artist": "AYYBO, Dances",
-    "url": "https://open.spotify.com/track/2GkY6fWVFsOi8AjZmnpQwa",
-    "duration": "2:48.983"
-  }
-]
+{
+  "live": "adhd-fm",
+  "playlists": [
+    {
+      "id": "adhd-fm",
+      "name": "ADHD.FM",
+      "tracks": [
+        {
+          "title": "What You Want",
+          "artist": "Angèle, Justice",
+          "url": "https://open.spotify.com/track/7J4dPn4Xg9Op0e8N2tjqkX",
+          "duration": "3:08.320"
+        },
+        {
+          "title": "Genesis",
+          "artist": "Justice",
+          "url": "https://open.spotify.com/track/4wSmqFg31t6LsQWtzYAJob",
+          "duration": "3:54.960"
+        },
+        {
+          "title": "Let There Be Light",
+          "artist": "Justice",
+          "url": "https://open.spotify.com/track/7LG6dQGMIDFKV1SazzWGjK",
+          "duration": "4:55.946"
+        },
+        {
+          "title": "D.A.N.C.E.",
+          "artist": "Justice",
+          "url": "https://open.spotify.com/track/33yAEqzKXexYM3WlOYtTfQ",
+          "duration": "4:02.266"
+        },
+        {
+          "title": "Newjack",
+          "artist": "Justice",
+          "url": "https://open.spotify.com/track/64KZZUapCQHba7jibt5yYQ",
+          "duration": "3:36.893"
+        },
+        {
+          "title": "Summertime Sadness",
+          "artist": "Lana Del Rey",
+          "url": "https://open.spotify.com/track/1FEiijYPJtyswChfcpv3p0",
+          "duration": "4:24.773"
+        },
+        {
+          "title": "Impala",
+          "artist": "Adèle Castillon, Videoclub",
+          "url": "https://open.spotify.com/track/1RcD8Oly1JH5G4MdjheoY0",
+          "duration": "2:10.720"
+        },
+        {
+          "title": "Nightcall",
+          "artist": "Kavinsky, Angèle, Phoenix",
+          "url": "https://open.spotify.com/track/2KejCKgm7l3uefW9cFt8cH",
+          "duration": "2:59.306"
+        },
+        {
+          "title": "La Seine - Extrait de la bande originale un monstre à Paris",
+          "artist": "Vanessa Paradis, -M-",
+          "url": "https://open.spotify.com/track/4B6XjmOWI55np7y4MUTXDu",
+          "duration": "2:47.520"
+        },
+        {
+          "title": "J'suis pas d'ici",
+          "artist": "Thomas Dutronc",
+          "url": "https://open.spotify.com/track/4p1jq0itFZ9DLtVU6HCYdr",
+          "duration": "2:10.186"
+        },
+        {
+          "title": "Amour plastique",
+          "artist": "Videoclub, Adèle Castillon, Mattyeux",
+          "url": "https://open.spotify.com/track/269XSeQhDrWEotMALJaACW",
+          "duration": "3:46.026"
+        },
+        {
+          "title": "VHS",
+          "artist": "Mattyeux, Videoclub",
+          "url": "https://open.spotify.com/track/0sdCzUNGQZHL6pE0puBOfN",
+          "duration": "3:15.163"
+        },
+        {
+          "title": "Tatiana",
+          "artist": "La Femme",
+          "url": "https://open.spotify.com/track/41SMLBWXZM2qCenx23mPSh",
+          "duration": "2:43.506"
+        },
+        {
+          "title": "Death Suite - Erol Alkan Edit",
+          "artist": "Erol Alkan, Boys Noize",
+          "url": "https://open.spotify.com/track/4rs9xA4ZQpDvCQ7JPPejNC",
+          "duration": "5:58.840"
+        },
+        {
+          "title": "Cthulhu Sleeps",
+          "artist": "deadmau5",
+          "url": "https://open.spotify.com/track/0YTncYSKRQ4RDT74irOJtt",
+          "duration": "10:34.668"
+        },
+        {
+          "title": "Bad Selection",
+          "artist": "deadmau5",
+          "url": "https://open.spotify.com/track/0uyDGyDGjAeiBzd7fHnIOB",
+          "duration": "5:32.695"
+        },
+        {
+          "title": "PLAY SOME RECORDS",
+          "artist": "AYYBO, Dances",
+          "url": "https://open.spotify.com/track/2GkY6fWVFsOi8AjZmnpQwa",
+          "duration": "2:48.983"
+        }
+      ]
+    }
+  ]
+}

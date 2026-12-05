@@ -1,6 +1,7 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
+import { useEffect, useState } from 'react'
 import { useStation } from './station'
 import './recent-stream.css'
 
@@ -25,10 +26,34 @@ export function SpotifyAccountPage({ oauthResult }: { oauthResult?: string }) {
           <input type="hidden" name="mode" value="recent" />
           <button type="submit" className="solid-button">{account.connected ? 'Reconnect for playback' : 'Link your Spotify account'}</button>
         </form>}
+        {account.browserAuthorized && <AccountIdentity />}
         {account.connected && <form action="/api/spotify/disconnect?mode=recent" method="post">
           <button type="submit" className="outline-button">Disconnect Spotify</button>
         </form>}
       </div>
     </div>
   </section>
+}
+
+function AccountIdentity() {
+  const [identity, setIdentity] = useState<{ accountId: string | null; owner: boolean } | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/spotify/radio-studio/identity', { signal: controller.signal })
+      .then(async response => {
+        if (response.ok && !controller.signal.aborted) setIdentity(await response.json())
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  if (!identity) return null
+  return <>
+    {identity.owner && <Link href="/radio-studio" className="outline-button">Radio Studio</Link>}
+    {identity.accountId && <details>
+      <summary>Spotify account ID</summary>
+      <code>{identity.accountId}</code>
+    </details>}
+  </>
 }

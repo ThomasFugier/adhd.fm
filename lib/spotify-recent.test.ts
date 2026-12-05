@@ -1,6 +1,8 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '../app/api/spotify/[action]/route'
+import { GET as getStudio, PUT as putStudio } from '../app/api/spotify/radio-studio/[action]/route'
+import library from '../radio-playlist.json'
 import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
 import { fixedRadioTracks } from './radio-rotation'
 
@@ -66,6 +68,80 @@ afterEach(() => {
   transport.mockReset()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
+})
+
+function studio(action: string, cookie = '', search = '', body?: object, from = origin) {
+  const request = new NextRequest(`${origin}/api/spotify/radio-studio/${action}${search}`, {
+    headers: { cookie, host: new URL(origin).host, origin: from },
+    ...(body ? { method: 'PUT', body: JSON.stringify(body) } : {}),
+  })
+  return (body ? putStudio : getStudio)(request, { params: Promise.resolve({ action }) })
+}
+
+describe('Radio Studio', () => {
+  beforeEach(() => {
+    vi.stubEnv('SPOTIFY_RADIO_ADMIN_ACCOUNT_ID', 'owner-account')
+    vi.stubEnv('RADIO_GITHUB_CLIENT_ID', 'github-test-app')
+    vi.stubEnv('RADIO_GITHUB_CLIENT_SECRET', 'github-test-secret')
+    vi.stubEnv('RADIO_PLAYLIST_SOURCE', 'fixed')
+  })
+
+  it('requires the immutable owner identity for GitHub OAuth and playlist writes', async () => {
+    expect((await studio('github-connect')).status).toBe(404)
+    const cookie = await connect()
+    transport.mockResolvedValueOnce(Response.json({ id: 'owner-account', account_id: 'listener-account' }))
+    const identity = await studio('identity', cookie)
+    expect(await identity.json()).toEqual({ owner: false, accountId: 'listener-account' })
+    const session = identity.cookies.get('ho_spotify')!
+    const listener = `${session.name}=${session.value}`
+    expect((await studio('github-connect', listener)).status).toBe(404)
+    expect((await studio('library', listener, '', { library })).status).toBe(404)
+    expect(transport).toHaveBeenLastCalledWith('https://api.spotify.com/v1/me', expect.anything())
+  })
+
+  it('verifies GitHub OAuth state and writes only the selected library file with its expected revision', async () => {
+    const cookie = await connect()
+    transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+    const identity = await studio('identity', cookie)
+    const session = identity.cookies.get('ho_spotify')!
+    const owner = `${session.name}=${session.value}`
+    expect((await (await studio('library', owner)).json()).githubConnected).toBe(false)
+
+    const login = await studio('github-connect', owner)
+    const pending = login.cookies.get('ho_radio_github_state')!
+    const auth = new URL(login.headers.get('Location')!)
+    expect(auth.searchParams.get('code_challenge_method')).toBe('S256')
+    const connecting = `${owner}; ${pending.name}=${pending.value}`
+    const rejected = await studio('github-callback', connecting, '?state=invalid&code=fake')
+    expect(new URL(rejected.headers.get('Location')!).searchParams.get('error')).toBe('github-auth')
+
+    transport.mockResolvedValueOnce(Response.json({ access_token: 'ghu_test', expires_in: 28_800 }))
+    const approved = await studio('github-callback', connecting, `?state=${auth.searchParams.get('state')}&code=fake`)
+    const github = approved.cookies.get('ho_radio_github')!
+    expect(github.httpOnly).toBe(true)
+    const connected = `${owner}; ${github.name}=${github.value}`
+    const sha = 'a'.repeat(40)
+    const nextSha = 'b'.repeat(40)
+    const change = { sha, library: { ...library, live: 'night', playlists: [
+      ...library.playlists, { id: 'night', name: 'Night radio', tracks: [library.playlists[0].tracks[0]] },
+    ] } }
+    expect((await studio('library', connected, '', change, 'https://other.invalid')).status).toBe(404)
+    expect((await studio('library', connected, '', { ...change, library: { ...library, live: 'missing' } })).status).toBe(400)
+
+    transport.mockResolvedValueOnce(Response.json({ sha, encoding: 'base64', content: Buffer.from(JSON.stringify(library)).toString('base64') }))
+    expect(await (await studio('library', connected)).json()).toMatchObject({ sha, library })
+    transport.mockResolvedValueOnce(Response.json({ content: { sha: nextSha } }))
+    expect(await (await studio('library', connected, '', change)).json()).toEqual({ sha: nextSha, library: change.library })
+    const [url, options] = transport.mock.lastCall!
+    expect(url).toBe('https://api.github.com/repos/ThomasFugier/adhd.fm/contents/radio-playlist.json')
+    expect(options?.method).toBe('PUT')
+    const commit = JSON.parse(String(options?.body))
+    expect(commit).toMatchObject({ sha, branch: 'main' })
+    expect(JSON.parse(Buffer.from(commit.content, 'base64').toString('utf8'))).toEqual(change.library)
+
+    transport.mockResolvedValueOnce(new Response(null, { status: 409 }))
+    expect((await studio('library', connected, '', change)).status).toBe(409)
+  })
 })
 
 describe('Mode récent privé', () => {

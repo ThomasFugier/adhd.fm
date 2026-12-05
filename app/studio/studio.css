@@ -63,6 +63,7 @@
 .studio-item .studio-form { padding-bottom: 1rem; }
 .studio-form { display: grid; gap: .9rem; }
 .studio-form > button { justify-self: start; }
+.radio-studio-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
 .studio-fields, .studio-blocks {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));

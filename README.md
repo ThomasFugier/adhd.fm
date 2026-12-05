@@ -38,7 +38,14 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 **Listen to radio** rejoint la rotation partagée de la station. L’horloge du serveur choisit le même morceau et sa position pour tous les auditeurs. L’ordre est mélangé de façon déterministe à chaque cycle. Le lecteur suit les changements de morceau en restant dans l’onglet. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend au point en cours.
 
-Pour changer la rotation, ouvrez [radio-playlist.json](radio-playlist.json) dans GitHub et cliquez sur le crayon. Dupliquez un bloc par morceau et renseignez son titre, son artiste, le lien obtenu avec **Share → Copy Song Link** dans Spotify et sa durée au format `3:08` ou `3:08.320`. Enregistrez sur `main` avec **Commit changes** pour déclencher la mise à jour sur Vercel. Le fichier contient au départ les titres de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt).
+**Radio Studio** permet au propriétaire de créer ses playlists, d’ajouter des morceaux et de sélectionner la playlist du direct. **Save to GitHub** enregistre [radio-playlist.json](radio-playlist.json) sur `main`. Vercel utilise la nouvelle playlist au déploiement suivant. Le champ `live` désigne la playlist active. Chaque morceau contient son titre, son artiste, son lien Spotify et sa durée au format `3:08` ou `3:08.320`. La rotation initiale reprend les titres de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt).
+
+### Activer Radio Studio
+
+1. Connectez Spotify sur le site et ouvrez **Spotify account**. Dépliez **Spotify account ID** et utilisez cette valeur pour `SPOTIFY_RADIO_ADMIN_ACCOUNT_ID` dans les variables Vercel de Production.
+2. Créez une [GitHub App privée](https://github.com/settings/apps/new), désactivez le webhook et donnez-lui **Repository permissions → Contents → Read and write**. Déclarez `https://adhd-fm.vercel.app/api/spotify/radio-studio/github-callback` comme **Callback URL**. Installez l’app uniquement sur `ThomasFugier/adhd.fm`.
+3. Sur Vercel, renseignez `RADIO_GITHUB_CLIENT_ID` et le secret généré `RADIO_GITHUB_CLIENT_SECRET`. Gardez `RADIO_PLAYLIST_SOURCE=fixed`, puis redéployez. **Radio Studio** apparaît dans **Spotify account** pour le compte Spotify sélectionné.
+4. Cliquez sur **Connect GitHub** et connectez un compte GitHub ayant le droit de modifier ce dépôt. Les playlists enregistrées sont versionnées dans le dépôt. La branch protection ou les règles GitHub qui imposent une pull request peuvent bloquer l’enregistrement direct.
 
 La synchronisation Spotify est facultative. Avec `RADIO_PLAYLIST_SOURCE=spotify` et l’autorisation du propriétaire de la playlist, le serveur recharge ses titres depuis Spotify. Il garde la liste en cache pendant une minute et utilise les durées Spotify pour synchroniser les lecteurs. Les mises à jour sont prises en compte pendant la diffusion aux changements de titre.
 
