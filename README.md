@@ -38,7 +38,11 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 **Listen to radio** rejoint la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt). L’horloge du serveur choisit le même morceau et sa position pour tous les auditeurs. L’ordre est mélangé de façon déterministe à chaque cycle. Le lecteur suit les changements de morceau en restant dans l’onglet. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend au point en cours.
 
-La liste de titres publiée dans `lib/radio-playlist.ts` est commune à tous les auditeurs. Mettez-la à jour lorsque la playlist change, avec les URI et durées en millisecondes des titres disponibles.
+Après autorisation du propriétaire de la playlist, le serveur recharge ses titres depuis Spotify. Il garde la liste en cache pendant une minute et utilise les durées Spotify pour synchroniser les lecteurs. Les mises à jour sont prises en compte pendant la diffusion aux changements de titre.
+
+Pour activer la synchronisation, arrêtez le serveur de développement et lancez `node --env-file=.env.local scripts/authorize-radio.mjs`. Ouvrez l’adresse affichée et connectez le compte qui possède la playlist ou peut la modifier. Le callback local indiqué dans `.env.local` doit être enregistré pour l’application Spotify.
+
+Le script vérifie l’accès à la playlist et écrit `SPOTIFY_RADIO_REFRESH_TOKEN` dans le fichier local ignoré `.env.spotify-radio`. Ajoutez cette valeur dans les variables du projet Vercel pour Production avec le même `SPOTIFY_CLIENT_ID`, puis redéployez. Pour un essai local, ajoutez-la dans `.env.local`. Si Spotify révoque le jeton ou qu’il expire, relancez l’autorisation. Avant cette configuration, Radio utilise la sélection initiale.
 
 ## Compte Spotify
 

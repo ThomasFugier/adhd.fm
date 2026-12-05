@@ -23,7 +23,7 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radioTrack, radioTitle, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio } = useStation()
+  const { radioTrack, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio } = useStation()
   const [joinError, setJoinError] = useState('')
   const meters = useRef<HTMLDivElement>(null)
   const sampleMotion = useCallback(() => {
@@ -86,7 +86,7 @@ function RadioPage() {
                     : 'Connect your Spotify Premium account to listen in this tab.'}</p>
                 </>
               : <>
-                  <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? radioTitle : 'No live broadcast'}</h2>
+                  <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? 'ADHD.FM playlist' : 'No live broadcast'}</h2>
                   <p className="stage-artist">{radioTrack?.artist ?? stationName}</p>
                   {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
                 </>}

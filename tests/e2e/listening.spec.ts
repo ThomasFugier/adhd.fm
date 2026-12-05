@@ -70,6 +70,11 @@ test('Spotify account connects or disconnects without loading listening history'
   expect(historyRequests).toBe(0)
 })
 
+const testRadioTracks = [
+  { uri: 'spotify:track:3333333333333333333333', title: 'First radio track', durationMs: 180_000 },
+  { uri: 'spotify:track:4444444444444444444444', title: 'Second radio track', durationMs: 190_000 },
+]
+
 async function mockSpotifyTab(page: Page) {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
@@ -77,8 +82,8 @@ async function mockSpotifyTab(page: Page) {
   await page.route('**/api/spotify/play-recent', route => route.fulfill({ json: {} }))
   await page.route('**/api/spotify/play-radio', async route => {
     const time = await page.evaluate(() => Date.now())
-    const slot = resolveRadioPlaylist(time)
-    await route.fulfill({ json: { uri: slot.track.uri, start: slot.start, serverTime: time } })
+    const slot = resolveRadioPlaylist(time, testRadioTracks)
+    await route.fulfill({ json: { uri: slot.track.uri, start: slot.start, end: slot.end, serverTime: time } })
   })
   await page.addInitScript(() => {
     class TestSpotifyPlayer {
@@ -154,7 +159,7 @@ test('a Spotify SDK connection without a ready event can be retried on Radio', a
 
 test('radio joins the shared playlist clock and yields to article playback', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
-  const { track } = resolveRadioPlaylist(0)
+  const { track, end } = resolveRadioPlaylist(35_500, testRadioTracks)
   await page.clock.setFixedTime(new Date(35_500))
   const playbackRequests: unknown[] = []
   page.on('request', request => {
@@ -186,8 +191,10 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   await expect(player.getByRole('button', { name: /Pause|Next track/ })).toHaveCount(0)
 
   const next = page.waitForRequest('**/api/spotify/play-radio')
-  await page.clock.setFixedTime(new Date(track.durationMs + 400))
+  await page.clock.setFixedTime(new Date(end + 400))
   expect((await next).postDataJSON()).toEqual(expected)
+  const { track: nextTrack } = resolveRadioPlaylist(end + 400, testRadioTracks)
+  await confirmPlayback({ uri: nextTrack.uri, name: nextTrack.title, artist: 'Test artist' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
   await page.getByRole('link', { name: 'Magazine', exact: true }).click()
   await page.getByRole('link', { name: /AC\/DC in Two Riffs/ }).click()
@@ -196,9 +203,9 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   expect((await articlePlay).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: ['spotify:track:08mG3Y1vljYA6bvDt4Wqkj'] })
   await confirmPlayback({ uri: 'spotify:track:08mG3Y1vljYA6bvDt4Wqkj', name: 'Back in Black', artist: 'AC/DC' })
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  await page.clock.setFixedTime(new Date(track.durationMs * 2 + 800))
+  await page.clock.setFixedTime(new Date(end + nextTrack.durationMs + 800))
   await page.getByRole('link', { name: 'ADHD.FM home' }).click()
-  await expect(page.getByRole('heading', { name: track.title })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'ADHD.FM playlist' })).toBeVisible()
   await expect(join).toBeEnabled()
   expect(playbackRequests).toHaveLength(3)
 

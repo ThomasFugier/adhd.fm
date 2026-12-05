@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
   checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
+  RadioPlaylistError, sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -34,6 +34,7 @@ function recentIsEnabledForOrigin(request: NextRequest, config: Config) {
 }
 
 function spotifyError(error: unknown, fallback: string) {
+  if (error instanceof RadioPlaylistError) return NextResponse.json({ error: error.message }, { status: 503, headers })
   if (error instanceof SpotifyRequestError) {
     if (error.status === 401) return NextResponse.json({ error: 'Reconnect your Spotify account.' }, { status: 401, headers })
     if (error.status === 403) return NextResponse.json({ error: 'Spotify declined the request. In Development Mode, check that this account is allowed in User Management. Playback also requires Premium.' }, { status: 403, headers })

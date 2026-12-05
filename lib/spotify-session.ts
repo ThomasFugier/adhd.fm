@@ -1,8 +1,9 @@
 import 'server-only'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { unstable_cache } from 'next/cache'
 import { NextResponse } from 'next/server'
-import { radioPlaylistUri, resolveRadioPlaylist } from './radio-playlist'
+import { initialRadioTracks, radioPlaylistId, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -220,13 +221,60 @@ export async function spotifyPlaySelection(
   }
 }
 
+const playlistTrackSchema = recentTrackSchema.pick({
+  uri: true, name: true, is_local: true, is_playable: true,
+}).extend({ duration_ms: z.number().int().positive() })
+const playlistPageSchema = z.object({
+  items: z.array(z.object({ item: z.unknown(), is_local: z.boolean().optional() })),
+  next: z.string().nullable(),
+})
+
+let radioOwner: Session | undefined
+
+async function readRadioPlaylist(): Promise<RadioTrack[]> {
+  const config = spotifyConfig()
+  const refresh = process.env.SPOTIFY_RADIO_REFRESH_TOKEN
+  if (!config || !refresh) throw new Error('Missing radio authorization')
+  if (!radioOwner || radioOwner.expires <= Date.now() + 30_000) {
+    const refreshToken = radioOwner?.refresh ?? refresh
+    radioOwner = await tokenRequest(config, { grant_type: 'refresh_token', refresh_token: refreshToken }, {
+      access: '', refresh: refreshToken, expires: 0,
+    })
+  }
+  const tracks: RadioTrack[] = []
+  let offset = 0
+  while (true) {
+    const url = `https://api.spotify.com/v1/playlists/${radioPlaylistId}/items?limit=50&offset=${offset}`
+    const response = await fetch(url, {
+      headers: { Authorization: `Bearer ${radioOwner.access}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    })
+    assertSpotifyResponse(response)
+    const page = playlistPageSchema.parse(await response.json())
+    for (const entry of page.items) {
+      const track = playlistTrackSchema.safeParse(entry.item)
+      if (!track.success || entry.is_local || track.data.is_local || track.data.is_playable === false) continue
+      tracks.push({ uri: track.data.uri, title: track.data.name, durationMs: track.data.duration_ms })
+    }
+    if (!page.next) return tracks
+    if (!page.items.length) throw new Error('Spotify returned an empty playlist page')
+    offset += page.items.length
+  }
+}
+
+const cachedRadioPlaylist = unstable_cache(readRadioPlaylist, ['spotify-radio-playlist', radioPlaylistId], { revalidate: 60 })
+
+export class RadioPlaylistError extends Error {}
+
 export async function spotifyPlayRadio(session: Session, deviceId: string) {
-  const { track, start, positionMs } = resolveRadioPlaylist(Date.now())
-  await spotifyPlaySelection(session, deviceId, {
-    context_uri: radioPlaylistUri,
-    offset: { uri: track.uri },
-    position_ms: positionMs,
-  })
-  return { uri: track.uri, start, serverTime: Date.now() }
+  const tracks = process.env.SPOTIFY_RADIO_REFRESH_TOKEN
+    ? await cachedRadioPlaylist().catch(() => { throw new RadioPlaylistError('The Spotify radio playlist is temporarily unavailable.') })
+    : initialRadioTracks
+  if (!tracks.length) throw new RadioPlaylistError('The Spotify radio playlist has no playable tracks.')
+
+  const { track, start, end, positionMs } = resolveRadioPlaylist(Date.now(), tracks)
+  await spotifyPlaySelection(session, deviceId, { uris: [track.uri], position_ms: positionMs })
+  return { uri: track.uri, start, end, serverTime: Date.now() }
 }
 

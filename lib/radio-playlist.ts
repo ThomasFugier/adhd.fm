@@ -1,13 +1,14 @@
 export const radioPlaylistId = '0bDLK5QkdnxG7ckq0yrQqt'
-export const radioPlaylistUri = `spotify:playlist:${radioPlaylistId}`
 export const radioPlaylistUrl = `https://open.spotify.com/playlist/${radioPlaylistId}`
 
-// Published playlist snapshot. All tabs use the same source, order and durations.
-const publishedTracks = [
+// Keep Radio available before the playlist owner authorizes automatic updates.
+export const initialRadioTracks = [
   { uri: 'spotify:track:7J4dPn4Xg9Op0e8N2tjqkX', title: 'What You Want', durationMs: 188_320 },
 ] as const
 
-export function resolveRadioPlaylist(time: number, tracks: readonly { uri: string; title: string; durationMs: number }[] = publishedTracks) {
+export type RadioTrack = { uri: string; title: string; durationMs: number }
+
+export function resolveRadioPlaylist(time: number, tracks: readonly RadioTrack[]) {
   const cycleMs = tracks.reduce((total, track) => total + track.durationMs, 0)
   const cycle = Math.floor(time / cycleMs)
   let start = cycle * cycleMs

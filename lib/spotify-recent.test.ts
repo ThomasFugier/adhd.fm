@@ -1,9 +1,10 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '../app/api/spotify/[action]/route'
-import { radioPlaylistUri, resolveRadioPlaylist } from './radio-playlist'
+import { radioPlaylistId, resolveRadioPlaylist } from './radio-playlist'
 
 vi.mock('server-only', () => ({}))
+vi.mock('next/cache', () => ({ unstable_cache: (read: () => unknown) => read }))
 
 const origin = 'http://127.0.0.1:3000'
 const callback = `${origin}/api/spotify/callback`
@@ -88,26 +89,41 @@ describe('Mode récent privé', () => {
     expect(starts.size).toBeGreaterThan(1)
   })
 
-  it('starts the same playlist item at the same offset for independent radio listeners', async () => {
+  it('reads the owner playlist and starts the same item and offset for independent listeners', async () => {
+    vi.stubEnv('SPOTIFY_RADIO_REFRESH_TOKEN', 'owner-refresh')
     const session = await connect()
     const time = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
     try {
-      const { track: scheduled, start, positionMs } = resolveRadioPlaylist(time)
+      const secondUri = 'spotify:track:2222222222222222222222'
+      const playlist = [{ uri, title: 'From Spotify', durationMs: 180_000 }, { uri: secondUri, title: 'Second page', durationMs: 120_000 }]
+      const { track: scheduled, start, end, positionMs } = resolveRadioPlaylist(time, playlist)
+      const api = `https://api.spotify.com/v1/playlists/${radioPlaylistId}/items?limit=50&offset=`
+      transport.mockResolvedValueOnce(Response.json({ access_token: 'owner-access', expires_in: 3600 }))
       for (const deviceId of ['first-tab', 'second-tab']) {
-        transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+        transport
+          .mockResolvedValueOnce(Response.json({
+            items: [{ item: { uri, name: playlist[0].title, duration_ms: playlist[0].durationMs } }, { item: null }],
+            next: `${api}2`,
+          }))
+          .mockResolvedValueOnce(Response.json({
+            items: [{ item: { uri: secondUri, name: playlist[1].title, duration_ms: playlist[1].durationMs } }],
+            next: null,
+          }))
+          .mockResolvedValueOnce(new Response(null, { status: 204 }))
         const request = new NextRequest(`${origin}/api/spotify/play-radio`, {
           method: 'POST',
           headers: { cookie: session, host: new URL(origin).host, origin, 'Content-Type': 'application/json' },
           body: JSON.stringify({ deviceId }),
         })
         expect(await (await POST(request, { params: Promise.resolve({ action: 'play-radio' }) })).json()).toEqual({
-          uri: scheduled.uri, start, serverTime: time,
+          uri: scheduled.uri, start, end, serverTime: time,
         })
         expect(transport).toHaveBeenLastCalledWith(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, expect.objectContaining({
-          body: JSON.stringify({ context_uri: radioPlaylistUri, offset: { uri: scheduled.uri }, position_ms: positionMs }),
+          body: JSON.stringify({ uris: [scheduled.uri], position_ms: positionMs }),
         }))
       }
+      expect(transport).toHaveBeenCalledWith(`${api}2`, expect.objectContaining({ headers: { Authorization: 'Bearer owner-access' } }))
     } finally { clock.mockRestore() }
   })
 
