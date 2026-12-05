@@ -106,11 +106,12 @@ button { color: inherit }
 .radio-time .clock { font-size: 1rem; letter-spacing: .04em; font-variant-numeric: tabular-nums }
 .radio-time .clock span { color: var(--muted); font-size: .75rem; margin-left: 5px }
 html:has(.radio-page) { overflow: clip }
-body:has(.radio-page) { display: grid; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); height: 100dvh; padding-bottom: 0; overflow: clip }
+body:has(.radio-page) { display: grid; grid-template: auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr); height: 100dvh; padding-bottom: 0; overflow: clip }
 body:has(.radio-page) > .masthead { grid-row: 1 }
-body:has(.radio-page) > main { grid-row: 2; min-height: 0 }
-body:has(.radio-page) > .site-footer { grid-row: 3; margin-top: 0; padding-block: 8px; border-top: 0 }
-body:has(.radio-page) > .global-player:not(.player-expanded) { grid-row: 4; position: relative; inset: auto }
+body:has(.radio-page) > .spotify-island { grid-row: 2 }
+body:has(.radio-page) > main { grid-row: 3; min-height: 0 }
+body:has(.radio-page) > .site-footer { grid-row: 4; margin-top: 0; padding-block: 8px; border-top: 0 }
+body:has(.radio-page) > .global-player:not(.player-expanded) { grid-row: 5; position: relative; inset: auto }
 .radio-page { position: relative; height: 100%; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) }
 .radio-meters { position: absolute; z-index: 1; inset-block: 0; inset-inline: calc((100% - 100vw) / 2); display: none; justify-content: space-between; align-items: center; pointer-events: none }
 .radio-meters[data-active=true][data-signal=audio] { display: flex }
@@ -179,12 +180,9 @@ progress::-moz-progress-bar { background: var(--accent) }
   --focus: #3a60fc;
   position: fixed; inset: auto 0 0; z-index: 10; background: var(--dark); color: var(--paper); border-top: 1px solid #4e4c43;
 }
-body:has(> .radio-embed):not(:has(.radio-page)) { padding-bottom: calc(var(--player-height) + 84px) }
-.radio-embed-widget { width: min(100% - 8px, 420px); margin-inline: auto; padding-bottom: 4px }
-.radio-embed-controls .radio-embed-close { justify-self: end }
-.radio-embed-controls .player-artist { white-space: normal; line-height: 1.18 }
+.spotify-island { width: min(var(--page), 320px); margin-block: 8px 0; margin-inline: auto calc((100% - var(--page)) / 2) }
 .radio-embed-frame { min-height: 80px }
-.radio-embed iframe { display: block; width: 100%; border: 0 }
+.spotify-island iframe { display: block; width: 100%; border: 0 }
 .player-live { --live-accent: var(--radio-neon); background: #23271b; border-top-color: var(--live-accent) }
 .player-inner { display: grid; grid-template-columns: minmax(0,1fr) minmax(210px,1fr) minmax(0,1fr); align-items: center; width: var(--page); min-height: calc(var(--player-height) - 1px); gap: 22px; margin-inline: auto }
 .player-meta { display: flex; min-width: 0; align-items: center; gap: 12px }
@@ -336,6 +334,9 @@ body:has(> .radio-embed):not(:has(.radio-page)) { padding-bottom: calc(var(--pla
   .player-inner .transport, .player-tools, .player-timeline { display: none }
   .player-live:not(.player-expanded) .player-inner { grid-template-columns: minmax(0,1fr) auto auto auto }
   .player-live:not(.player-expanded) .player-tools { display: flex }
+  .global-player:not(.player-expanded) .player-inner:has(.radio-embed-close) { grid-template-columns: minmax(0,1fr) auto auto auto }
+  .global-player:not(.player-expanded) .player-tools:has(.radio-embed-close) { display: flex }
+  .global-player:not(.player-expanded) .player-tools:has(.radio-embed-close) > :not(.radio-embed-close) { display: none }
   .player-live:not(.player-expanded) .player-queue, .player-live:not(.player-expanded) .player-tools input { display: none }
   .player-expand { display: inline-grid }
   .mini-art { width: 41px; height: 41px; flex-basis: 41px }

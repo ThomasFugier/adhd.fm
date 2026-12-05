@@ -23,7 +23,7 @@ export function PublicPage({ section, articles = [], article, oauthResult, brows
 }
 
 function RadioPage({ browserRadio }: { browserRadio: boolean }) {
-  const { radioEmbedOpen, radioEmbedPlaylist, openRadioEmbed, playRadioTrack, radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
+  const { radioEmbedOpen, radioEmbedPlaylist, joiningEmbed, openRadioEmbed, playRadioTrack, radioTrack, startingRadio, radioError, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio, playSpotifyHere } = useStation()
   const [selectionError, setSelectionError] = useState('')
   const [startingSelection, setStartingSelection] = useState(false)
   const meters = useRef<HTMLDivElement>(null)
@@ -96,7 +96,7 @@ function RadioPage({ browserRadio }: { browserRadio: boolean }) {
         <div className="stage-info">
           <div className="stage-song">
             {!browserRadio ? <>
-              <RadioInvite type="button" onClick={openRadioEmbed} action={radioEmbedPlaylist ? 'Go to player' : radioEmbedOpen ? 'Back to radio playlist' : 'Listen to radio'} />
+              <RadioInvite type="button" disabled={joiningEmbed} onClick={openRadioEmbed} action={joiningEmbed ? 'Getting ready…' : radioEmbedPlaylist ? 'Go to player' : radioEmbedOpen ? 'Back to radio' : 'Listen to radio'} />
             </> : listeningLive && radioTrack ? <>
               <p className="section-label stage-label">NOW PLAYING</p>
               <h2>{radioTrack.title}</h2>
@@ -116,7 +116,7 @@ function RadioPage({ browserRadio }: { browserRadio: boolean }) {
           </div>
           {(!browserRadio || spotifyAccount.browserAuthorized) && <UpcomingRadio
             disabled={browserRadio && (startingSelection || spotifyBrowser.status === 'connecting')}
-            onPlay={browserRadio ? playUpcoming : track => playRadioTrack(track.uri)}
+            onPlay={browserRadio ? playUpcoming : playRadioTrack}
           />}
           {listeningLive && <div className="stage-controls">
             <div className="stage-actions"><span className="player-live-status"><span className="signal-dot" />Listening live</span></div>

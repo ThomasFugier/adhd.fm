@@ -1,20 +1,18 @@
 'use client'
 
-import { Pause, Play, Radio, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { stationName } from '../lib/content'
-import { TowerMark } from './tower-mark'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 
 type SpotifyEmbedController = {
   loadEntity: (url: string) => void
   play: () => void
   pause: () => void
+  seek: (seconds: number) => void
   destroy: () => void
   addListener: <Event extends keyof EmbedEvents>(event: Event, listener: (event: EmbedEvents[Event]) => void) => void
 }
 type EmbedEvents = {
   ready: undefined
-  playback_update: { data: { isPaused: boolean; isBuffering?: boolean; playingURI?: string } }
+  playback_update: { data: { isPaused: boolean; isBuffering?: boolean; playingURI?: string; position?: number; duration?: number } }
 }
 type SpotifyIFrameApi = {
   createController: (element: HTMLElement, options: { url: string; width: string; height: number }, callback: (controller: SpotifyEmbedController) => void) => void
@@ -69,15 +67,24 @@ function loadSpotifyIFrameApi() {
   return apiLoad
 }
 
-export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () => void }) {
+export function useSpotifyRadioEmbed(uri: string | null) {
   const host = useRef<HTMLDivElement>(null)
   const controller = useRef<SpotifyEmbedController | null>(null)
-  const [initialUri] = useState(uri)
-  const loadedUri = useRef(initialUri)
+  const loadedUri = useRef('')
+  const isOpen = uri !== null
+  const readUri = useEffectEvent(() => uri)
   const playbackTimer = useRef<number | undefined>(undefined)
   const [status, setStatus] = useState<'loading' | 'ready' | 'fallback'>('loading')
   const [playing, setPlaying] = useState(false)
   const [hint, setHint] = useState('')
+  const [timeline, setTimeline] = useState({ position: 0, duration: 0 })
+
+  function reset() {
+    setStatus('loading')
+    setPlaying(false)
+    setTimeline({ position: 0, duration: 0 })
+    setHint('')
+  }
 
   function play(embed: SpotifyEmbedController) {
     window.clearTimeout(playbackTimer.current)
@@ -87,8 +94,11 @@ export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () =
   }
 
   useEffect(() => {
+    if (!isOpen) return
     const container = host.current
-    if (!container) return
+    const initialUri = readUri()
+    if (!container || !initialUri) return
+    loadedUri.current = initialUri
     let active = true
     let readyTimeout: number | undefined
 
@@ -121,6 +131,9 @@ export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () =
           if (loadedUri.current.startsWith('spotify:track:') && data.playingURI && data.playingURI !== loadedUri.current) return
           const isPlaying = !data.isPaused && !data.isBuffering
           setPlaying(isPlaying)
+          const duration = Math.max(0, (data.duration ?? 0) / 1000)
+          const position = Math.min(duration, Math.max(0, (data.position ?? 0) / 1000))
+          setTimeline(previous => previous.position === position && previous.duration === duration ? previous : { position, duration })
           if (isPlaying) {
             window.clearTimeout(playbackTimer.current)
             setHint('')
@@ -137,11 +150,11 @@ export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () =
       controller.current = null
       container.replaceChildren()
     }
-  }, [initialUri])
+  }, [isOpen])
 
   useEffect(() => {
     const embed = controller.current
-    if (!embed || status !== 'ready') return
+    if (!embed || !uri || status !== 'ready') return
     if (loadedUri.current !== uri) {
       loadedUri.current = uri
       embed.loadEntity(spotifyUrl(uri))
@@ -159,31 +172,17 @@ export function SpotifyRadioEmbed({ uri, onClose }: { uri: string; onClose: () =
   }
 
   const message = status === 'loading' ? 'Loading Spotify…' : status === 'fallback' ? fallbackHint : hint
-  return <>
-    <div className="player-inner radio-embed-controls">
-      <div className="player-meta">
-        <div className="mini-art"><TowerMark size={25} /></div>
-        <div className="player-titles">
-          <div className="player-mode"><Radio size={12} />Radio playlist</div>
-          <div className="player-song">{stationName}</div>
-          <div className="player-artist" role="status">{message || 'Spotify'}</div>
-        </div>
-      </div>
-      <div className="player-core">
-        <button className="player-play" type="button" disabled={status !== 'ready'} onClick={toggle} aria-label={playing ? 'Pause ADHD.FM' : 'Play ADHD.FM'}>
-          {playing ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-        </button>
-      </div>
-      <button className="icon-button radio-embed-close" type="button" onClick={onClose} aria-label="Close Spotify player"><X size={17} /></button>
-    </div>
-    <div className="radio-embed-widget">
-      {status === 'fallback' ? <iframe
-        src={spotifyUrl(uri, 'embed/')}
-        title={frameTitle}
-        height={height}
-        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-        allowFullScreen
-      /> : <div className="radio-embed-frame" ref={host} />}
-    </div>
-  </>
+  const widget = uri && <aside className="spotify-island" aria-label="Spotify">
+    {status === 'fallback' ? <iframe
+      src={spotifyUrl(uri, 'embed/')}
+      title={frameTitle}
+      height={height}
+      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+      allowFullScreen
+    /> : <div className="radio-embed-frame" ref={host} />}
+  </aside>
+
+  const seek = (seconds: number) => controller.current?.seek(seconds)
+
+  return { widget, playing, ready: status === 'ready', message, timeline, reset, toggle, seek }
 }

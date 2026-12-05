@@ -28,15 +28,15 @@ export function resolveRadioPlaylist(time: number, tracks: readonly RadioTrack[]
   throw new Error('The radio playlist has no current track.')
 }
 
-export type RadioLineup = { upcoming: (RadioTrack & { start: number })[]; refreshInMs: number }
+export type RadioLineup = { current: RadioTrack; upcoming: (RadioTrack & { start: number })[]; refreshInMs: number }
 
 export function resolveRadioLineup(time: number, tracks: readonly RadioTrack[]): RadioLineup {
-  const { end } = resolveRadioPlaylist(time, tracks)
+  const { track: current, end } = resolveRadioPlaylist(time, tracks)
   let next = end
   const upcoming = Array.from({ length: 3 }, () => {
     const slot = resolveRadioPlaylist(next, tracks)
     next = slot.end
     return { ...slot.track, start: slot.start }
   })
-  return { upcoming, refreshInMs: end - time }
+  return { current, upcoming, refreshInMs: end - time }
 }
