@@ -126,6 +126,44 @@ test('recent tracks use the global ADHD.FM player and stay in the same tab', asy
   await expect(player.getByRole('button', { name: 'Next track' })).toHaveCount(0)
 })
 
+test('a Spotify SDK connection without a ready event times out and can be retried', async ({ page }) => {
+  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+  await page.route('**/api/spotify/status', route => route.fulfill({
+    json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
+  }))
+  await page.route('**/api/spotify/recent', route => route.fulfill({
+    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
+  }))
+  await page.route('**/api/spotify/web-token', route => route.fulfill({ json: { accessToken: 'test-token' } }))
+  await page.addInitScript(() => {
+    let connections = 0
+    class TestSpotifyPlayer {
+      listeners = new Map<string, (payload: unknown) => void>()
+      constructor(private readonly options: { getOAuthToken: (receive: (token: string) => void) => void }) {}
+      addListener(event: string, listener: (payload: unknown) => void) { this.listeners.set(event, listener) }
+      async connect() {
+        const attempt = ++connections
+        this.options.getOAuthToken(() => {
+          document.documentElement.dataset.spotifyTokenDelivered = String(attempt)
+          if (attempt === 2) this.listeners.get('ready')?.({ device_id: 'adhd-fm-tab' })
+        })
+        return true
+      }
+      async setVolume() {}
+      disconnect() {}
+    }
+    Object.assign(window, { Spotify: { Player: TestSpotifyPlayer } })
+  })
+
+  await page.clock.install()
+  await page.goto('/recent')
+  await expect(page.locator('html')).toHaveAttribute('data-spotify-token-delivered', '1')
+  await page.clock.fastForward(20_000)
+  await expect(page.getByText('Spotify did not register this tab as a player.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Enable the ADHD.FM player' }).click()
+  await expect(page.getByRole('button', { name: 'Play in the ADHD.FM player' })).toBeEnabled()
+})
+
 test('scheduled listening joins the current offset and remembers consent for the next visit', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
   await page.clock.setFixedTime(new Date(35_500))

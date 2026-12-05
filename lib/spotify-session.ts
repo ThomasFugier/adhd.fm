@@ -16,8 +16,8 @@ const pendingCookie = 'ho_spotify_pkce'
 const playbackStateScope = 'user-read-playback-state'
 export const recentScope = 'user-read-recently-played'
 export const playbackScope = 'user-modify-playback-state'
-export const streamingScope = 'streaming'
-const recentScopes = [playbackStateScope, recentScope, playbackScope, streamingScope]
+export const spotifySdkScopes = ['streaming', 'user-read-email', 'user-read-private']
+const recentScopes = [playbackStateScope, recentScope, playbackScope, ...spotifySdkScopes]
 const loopbackHosts = ['127.0.0.1', '[::1]']
 
 export function spotifyConfig() {

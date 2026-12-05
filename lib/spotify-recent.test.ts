@@ -7,7 +7,8 @@ vi.mock('server-only', () => ({}))
 const origin = 'http://127.0.0.1:3000'
 const callback = `${origin}/api/spotify/callback`
 const connectScopes = 'user-read-playback-state user-read-recently-played user-modify-playback-state'
-const recentScopes = `${connectScopes} streaming`
+const legacyStreamingScopes = `${connectScopes} streaming`
+const recentScopes = `${legacyStreamingScopes} user-read-email user-read-private`
 const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
 const track = { uri, name: 'Titre', artists: [{ name: 'Artiste' }], album: { images: [{ url: 'https://i.scdn.co/image/test' }] } }
 const transport = vi.fn<typeof fetch>()
@@ -116,6 +117,10 @@ describe('Mode récent privé', () => {
     })
     expect(basic.headers.get('Cache-Control')).toBe('no-store')
 
+    const legacy = await connect(legacyStreamingScopes)
+    expect(await (await get('status', '', legacy)).json()).toMatchObject({ connected: true, browserAuthorized: false })
+    expect((await get('web-token', '', legacy)).status).toBe(403)
+
     const recentSession = await connect()
     expect(await (await get('status', '', recentSession)).json()).toEqual({
       configured: true, connected: true, recentEnabled: true, browserAuthorized: true,
@@ -205,6 +210,8 @@ describe('Mode récent privé', () => {
     expect((await play(base)).status).toBe(403)
     const withoutStreaming = await connect(connectScopes)
     expect((await play(withoutStreaming)).status).toBe(403)
+    const legacy = await connect(legacyStreamingScopes)
+    expect((await play(legacy)).status).toBe(403)
     const session = await connect()
     transport.mockClear()
     expect((await play(session, 'https://radio.example')).status).toBe(403)

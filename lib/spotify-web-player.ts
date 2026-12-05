@@ -184,6 +184,7 @@ export function useSpotifyWebPlayer() {
     const { signal } = current.abort
     connection.current = current
     setSnapshot({ ...idle, status: 'connecting' })
+    let tokenDelivered = false
 
     function fail(error: string) {
       if (signal.aborted) return
@@ -205,7 +206,9 @@ export function useSpotifyWebPlayer() {
         if (!response.ok) throw new Error(playerUnavailable)
         const body: { accessToken?: unknown } = await response.json()
         if (typeof body.accessToken !== 'string' || !body.accessToken) throw new Error(playerUnavailable)
-        if (!signal.aborted) callback(body.accessToken)
+        if (signal.aborted) return
+        tokenDelivered = true
+        callback(body.accessToken)
       } catch {
         fail('Could not authorise the Spotify browser player. Try again.')
       }
@@ -217,7 +220,9 @@ export function useSpotifyWebPlayer() {
         if (signal.aborted) return
         const player = new Player({ name: 'ADHD.FM browser', volume, getOAuthToken })
         current.player = player
-        current.timeout = setTimeout(() => fail('Spotify did not connect to this browser in time. Try again.'), 20_000)
+        current.timeout = setTimeout(() => fail(tokenDelivered
+          ? 'Spotify did not register this tab as a player. Check protected content and privacy extensions, then retry.'
+          : 'The Spotify player did not request a connection for this tab. Reload the page and retry.'), 20_000)
 
         player.addListener('ready', ({ device_id }) => {
           if (signal.aborted) return

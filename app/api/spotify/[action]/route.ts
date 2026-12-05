@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
   checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  sessionCookie, spotifyConfig, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify, streamingScope,
+  sessionCookie, spotifyConfig, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -100,7 +100,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (action === 'web-token') {
     const fetchSite = request.headers.get('sec-fetch-site')
     if (fetchSite && fetchSite !== 'same-origin') return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
-    return privateSpotify(request, config, [streamingScope], 'Spotify browser playback is temporarily unavailable.', async session => ({ accessToken: session.access }))
+    return privateSpotify(request, config, spotifySdkScopes, 'Spotify browser playback is temporarily unavailable.', async session => ({ accessToken: session.access }))
   }
   return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
 }
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (action === 'disconnect') return clearSpotify(config, request.nextUrl.searchParams.get('mode') === 'recent' && recentIsEnabledForOrigin(request, config))
   const parsed = playback.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Invalid selection or device.' }, { status: 400, headers })
-  return privateSpotify(request, config, [recentScope, playbackScope, streamingScope], 'Spotify playback is temporarily unavailable.', async session => {
+  return privateSpotify(request, config, [recentScope, playbackScope, ...spotifySdkScopes], 'Spotify playback is temporarily unavailable.', async session => {
     const { deviceId, positionMs } = parsed.data
     const selection = 'uris' in parsed.data
       ? { uris: parsed.data.uris }
