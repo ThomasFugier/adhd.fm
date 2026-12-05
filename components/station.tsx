@@ -12,6 +12,7 @@ import { radioPlaylistUrl } from '../lib/radio-playlist'
 import type { RecentTrack } from '../lib/recent-selection'
 import { useSpotifyWebPlayer } from '../lib/spotify-web-player'
 import { TowerMark } from './tower-mark'
+import { ThemeSwitch } from './theme-switch'
 
 type SpotifyAccount = { checked: boolean; configured: boolean; connected: boolean; recentEnabled: boolean; browserAuthorized: boolean }
 type StationValue = {
@@ -420,9 +421,12 @@ export function Station({ content, initialTime, children }: { content: Content; 
           const active = href === '/' ? pathname === '/' : pathname.startsWith(href)
           return <Link key={href} href={href} aria-current={active ? 'page' : undefined}>{label}</Link>
         })}</nav>
-        {account.browserAuthorized
-          ? <Link className="spotify-connect" href="/recent"><SpotifyMark /><span>Spotify connected</span></Link>
-          : <button type="button" className="spotify-connect" disabled={!account.checked} onClick={() => setDialog('spotify')}><SpotifyMark /><span>{!account.checked ? 'Checking Spotify…' : account.connected ? (account.recentEnabled ? 'Finish Spotify setup' : 'Spotify connected') : account.configured ? 'Connect Spotify' : 'Spotify unavailable'}</span></button>}
+        <div className="masthead-actions">
+          {account.browserAuthorized
+            ? <Link className="spotify-connect" href="/recent"><SpotifyMark /><span>Spotify connected</span></Link>
+            : <button type="button" className="spotify-connect" disabled={!account.checked} onClick={() => setDialog('spotify')}><SpotifyMark /><span>{!account.checked ? 'Checking Spotify…' : account.connected ? (account.recentEnabled ? 'Finish Spotify setup' : 'Spotify connected') : account.configured ? 'Connect Spotify' : 'Spotify unavailable'}</span></button>}
+          <ThemeSwitch />
+        </div>
       </div>
     </header>
     <main id="main" inert={expanded}>{children}</main>

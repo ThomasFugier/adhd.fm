@@ -9,6 +9,7 @@ import {
 } from './actions';
 import { getStudioUser, mayAccessStudio, studioConfig } from './session';
 import { BlocksEditor, ScheduleEditor } from './studio-editors';
+import { ThemeSwitch } from '../../components/theme-switch';
 import { versionOf } from './validate';
 import './studio.css';
 
@@ -232,7 +233,10 @@ export default async function StudioPage({ searchParams }: {
   return <div className="studio">
     <header className="studio-header">
       <Link href="/">Back to live radio</Link>
-      {user && <form action={logout}><button className="studio-secondary">Sign out</button></form>}
+      <div className="masthead-actions">
+        {user && <form action={logout}><button className="studio-secondary">Sign out</button></form>}
+        <ThemeSwitch />
+      </div>
     </header>
     {!user ? <Login error={query.error} /> : <main className="studio-main">
       <div className="studio-spread">

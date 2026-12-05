@@ -50,7 +50,7 @@
   padding: .75rem;
   margin: 1rem 0;
 }
-.studio-error { color: #a42028; }
+.studio-error { color: var(--danger); }
 .studio-panel {
   padding: 1.25rem 0;
   margin-bottom: 1rem;
@@ -106,7 +106,7 @@
 }
 .studio-primary { background: var(--ink, #181713); color: var(--paper, #eee9dc); }
 .studio-mini { min-width: 2.75rem; padding: 0 .7rem; }
-.studio-danger { color: #a42028; border-color: #a42028; }
+.studio-danger { color: var(--danger); border-color: var(--danger); }
 .studio button:disabled { opacity: .43; cursor: default; }
 .studio :is(a, button, input, select, textarea):focus-visible {
   outline: 2px solid currentColor;

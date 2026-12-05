@@ -3,14 +3,24 @@
 @import '@fontsource/ibm-plex-mono/500.css';
 
 :root {
-  --paper: #eeece5;
-  --ink: #171717;
-  --accent: #d7d5cc;
+  --player-paper: #eeece5;
+  --player-ink: #171717;
+  --player-accent: #d7d5cc;
+  --player-line: #484842;
+  --player-muted: #bdbbb2;
+  --paper: var(--player-paper);
+  --ink: var(--player-ink);
+  --accent: var(--player-accent);
   --line: #c5c3ba;
   --muted: #5e5e56;
-  --dark: #171717;
-  --dark-line: #484842;
-  --dark-muted: #bdbbb2;
+  --dark: var(--player-ink);
+  --dark-line: var(--player-line);
+  --dark-muted: var(--player-muted);
+  --panel: #e3e1d8;
+  --preview-panel: #dcdad2;
+  --button-hover: #3a3a37;
+  --focus: #3a60fc;
+  --danger: #a42028;
   --radio-neon: #d5f34a;
   --sans: 'Archivo Variable', Arial, sans-serif;
   --mono: 'IBM Plex Mono', monospace;
@@ -19,6 +29,23 @@
   --gutter: clamp(18px, 3.25vw, 52px);
   --graphic-transition: 220ms ease;
   --player-height: 84px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: var(--player-ink);
+  --ink: var(--player-paper);
+  --accent: #34342f;
+  --line: var(--player-line);
+  --muted: var(--player-muted);
+  --dark: var(--player-paper);
+  --dark-line: #c5c3ba;
+  --dark-muted: #5e5e56;
+  --panel: #252521;
+  --preview-panel: #292924;
+  --button-hover: var(--player-accent);
+  --focus: #91a5ff;
+  --danger: #ff8b93;
 }
 
 *, *::before, *::after { box-sizing: border-box }
@@ -31,7 +58,7 @@ button, input, select, textarea { font: inherit }
 button, select { cursor: pointer }
 button:disabled { cursor: default }
 button { color: inherit }
-:focus-visible { outline: 2px solid #3a60fc; outline-offset: 4px }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px }
 ::selection { color: var(--ink); background: var(--accent) }
 .mono, .section-label { font-family: var(--mono); font-size: .75rem; font-weight: 500; letter-spacing: .075em }
 .muted { color: var(--muted) }
@@ -49,7 +76,7 @@ button { color: inherit }
   font-weight: 750; padding: 11px 20px; min-height: 46px; text-decoration: none; border: 1px solid transparent;
 }
 .solid-button { background: var(--ink); color: var(--paper) }
-.solid-button:hover:not(:disabled) { background: #3a3a37 }
+.solid-button:hover:not(:disabled) { background: var(--button-hover) }
 .solid-button:disabled { opacity: .5 }
 .outline-button { background: transparent; border-color: var(--ink) }
 .outline-button:hover { background: var(--ink); color: var(--paper) }
@@ -62,7 +89,12 @@ button { color: inherit }
 .masthead nav a { height: 100%; display: grid; align-items: center; position: relative; font: 500 .81rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; text-decoration: none }
 .masthead nav a[aria-current]::after { content: ''; position: absolute; bottom: 0; inset-inline: 0; height: 3px; background: var(--ink) }
 .masthead nav a:hover { text-decoration: underline }
-.spotify-connect { justify-self: end; padding: 7px 12px; background: transparent; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 680; min-height: 37px; text-decoration: none }
+.masthead-actions { justify-self: end; display: flex; align-items: center; gap: 8px; min-width: 0 }
+.theme-switch { display: grid; place-items: center; width: 37px; height: 37px; flex: none; border: 1px solid var(--line); background: transparent; padding: 0 }
+.theme-switch:hover { border-color: var(--ink) }
+.theme-sun, :root[data-theme='dark'] .theme-moon { display: none }
+:root[data-theme='dark'] .theme-sun { display: block }
+.spotify-connect { padding: 7px 12px; background: transparent; border: 1px solid var(--line); display: inline-flex; align-items: center; gap: 8px; font-size: .8rem; font-weight: 680; min-height: 37px; text-decoration: none }
 .spotify-connect:hover { border-color: var(--ink) }
 .site-footer { width: var(--page); margin: 56px auto 0; border-top: 1px solid var(--ink); display: flex; justify-content: space-between; gap: 12px; padding: 22px 0 30px; font: .78rem var(--mono) }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: 8px 18px }
@@ -135,7 +167,17 @@ progress::-moz-progress-bar { background: var(--accent) }
 
 .empty-caption { min-height: 90px; padding-block: 22px; color: var(--muted) }
 
-.global-player { position: fixed; inset: auto 0 0; z-index: 10; background: var(--dark); color: var(--paper); border-top: 1px solid #4e4c43 }
+.global-player {
+  color-scheme: light;
+  --paper: var(--player-paper);
+  --ink: var(--player-ink);
+  --accent: var(--player-accent);
+  --dark: var(--player-ink);
+  --dark-line: var(--player-line);
+  --dark-muted: var(--player-muted);
+  --focus: #3a60fc;
+  position: fixed; inset: auto 0 0; z-index: 10; background: var(--dark); color: var(--paper); border-top: 1px solid #4e4c43;
+}
 .player-live { --live-accent: var(--radio-neon); background: #23271b; border-top-color: var(--live-accent) }
 .player-inner { display: grid; grid-template-columns: minmax(0,1fr) minmax(210px,1fr) minmax(0,1fr); align-items: center; width: var(--page); min-height: calc(var(--player-height) - 1px); gap: 22px; margin-inline: auto }
 .player-meta { display: flex; min-width: 0; align-items: center; gap: 12px }
@@ -227,7 +269,7 @@ progress::-moz-progress-bar { background: var(--accent) }
 .article-gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
 .article-gallery img { width: 100%; aspect-ratio: 1 }
 .article-gallery figcaption { grid-column: 1/-1 }
-.analysis { border-left: 3px solid var(--ink); background: #e3e1d8; padding: 16px 20px }
+.analysis { border-left: 3px solid var(--ink); background: var(--panel); padding: 16px 20px }
 .analysis h2 { margin: 6px 0 8px }
 .analysis button { margin-top: 12px; font-size: .92rem }
 .listening-block { display: grid; grid-template-columns: 70px 1fr auto; align-items: center; gap: 14px; background: var(--dark); color: var(--paper); padding: 13px }
@@ -240,8 +282,8 @@ progress::-moz-progress-bar { background: var(--accent) }
 .article-spotify-track a.section-label { display: inline-flex; gap: 5px; align-items: center; margin-top: 5px }
 .article-spotify-track .outline-button { color: var(--paper); border-color: var(--dark-muted); font: .74rem var(--mono); white-space: normal }
 .article-spotify-track .outline-button:hover { color: var(--ink) }
-.article-spotify-track .article-spotify-play { background: #d5f34a; color: var(--ink); border-color: #d5f34a }
-.article-spotify-track .article-spotify-play:hover:not(:disabled) { background: #edffb0 }
+.article-spotify-track .article-spotify-play { background: var(--radio-neon); color: var(--player-ink); border-color: var(--radio-neon) }
+.article-spotify-track .article-spotify-play:hover:not(:disabled) { background: #edffb0; color: var(--player-ink) }
 .article-spotify-message { grid-column: 1 / -1; color: var(--paper); font-size: .85rem }
 .tags { display: flex; flex-wrap: wrap; gap: 7px; list-style: none; padding: 0 }
 .tags li { border: 1px solid var(--line); padding: 3px 8px; font: .75rem var(--mono) }
@@ -261,10 +303,12 @@ progress::-moz-progress-bar { background: var(--accent) }
 }
 @media (max-width: 740px) {
   :root { --page: calc(100% - 36px); --player-height: 70px }
-  .masthead-inner { height: 92px; grid-template-columns: 1fr 1fr; grid-template-rows: 53px 39px }
+  .masthead-inner { height: 92px; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 53px 39px }
   .masthead nav { grid-row: 2; grid-column: 1/-1; justify-content: space-between; gap: 0; border-top: 1px solid var(--line) }
   .masthead nav a { padding-inline: 10px }
-  .spotify-connect { grid-row: 1; grid-column: 2; min-height: 31px; font-size: .72rem; padding: 4px 7px }
+  .masthead-actions { grid-row: 1; grid-column: 2; gap: 5px }
+  .theme-switch { width: 33px; height: 33px }
+  .spotify-connect { min-height: 31px; font-size: .72rem; padding: 4px 7px }
   .wordmark { font-size: 1.3rem; gap: 6px }
   .wordmark-icon { width: 30px; height: 30px }
   .wordmark-icon svg { width: 25px; height: 25px }
@@ -321,6 +365,8 @@ progress::-moz-progress-bar { background: var(--accent) }
 
 @media (max-width: 385px) {
   :root { --page: calc(100% - 26px) }
+  .spotify-connect { width: 33px; min-height: 33px; padding: 0; justify-content: center }
+  .spotify-connect > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
 }
 @container (max-height: 340px) {
   .stage-info { padding-block: 12px; gap: 8px }

@@ -30,7 +30,7 @@
   display: grid;
   place-items: center;
   min-height: clamp(340px, 42vw, 570px);
-  background: #dcdad2;
+  background: var(--preview-panel);
 }
 .lab-frame {
   position: relative;

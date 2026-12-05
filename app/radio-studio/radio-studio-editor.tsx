@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState, type FormEvent } from 'react'
 import type { RadioLibrary } from '../../lib/radio-rotation'
+import { ThemeSwitch } from '../../components/theme-switch'
 
 const endpoint = '/api/spotify/radio-studio'
 type Playlist = RadioLibrary['playlists'][number]
@@ -95,7 +96,10 @@ export function RadioStudioEditor() {
   return <div className="studio">
     <header className="studio-header">
       <Link href="/">Back to radio</Link>
-      <Link href="/recent">Spotify account</Link>
+      <div className="masthead-actions">
+        <Link href="/recent">Spotify account</Link>
+        <ThemeSwitch />
+      </div>
     </header>
     <main className="studio-main">
       <h1>Radio Studio</h1>

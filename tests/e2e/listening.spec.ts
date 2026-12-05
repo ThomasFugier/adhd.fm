@@ -420,6 +420,46 @@ test('a linked account without playback permission gets the Spotify playback con
   await expect(consent.getByRole('button', { name: 'Reconnect for playback' })).toBeVisible()
 })
 
+test('dark mode inverts site colors, preserves the player, and survives navigation and reload', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 480 })
+  await page.goto('/')
+  const toggle = page.getByRole('button', { name: 'Dark mode' })
+  const root = page.locator('html')
+  const stage = page.locator('.stage-grid')
+  const player = page.getByRole('region', { name: 'Global player' })
+  const playerColors = () => player.evaluate(element => {
+    const styles = getComputedStyle(element)
+    return [styles.color, styles.backgroundColor, styles.borderTopColor, styles.getPropertyValue('--accent')]
+  })
+  const lightPlayer = await playerColors()
+  await expect(toggle).toBeInViewport({ ratio: 1 })
+  const brand = await page.getByRole('link', { name: 'ADHD.FM home' }).boundingBox()
+  const account = await page.getByRole('button', { name: 'Spotify unavailable' }).boundingBox()
+  expect(brand!.x + brand!.width).toBeLessThan(account!.x)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(stage).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(root).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+  await expect(stage).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+  expect(await playerColors()).toEqual(lightPlayer)
+  expect(await root.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
+  expect(await root.evaluate(element => element.scrollHeight)).toBeLessThanOrEqual(480)
+  await page.screenshot({ path: testInfo.outputPath('radio-dark-mobile.png') })
+
+  await page.getByRole('link', { name: 'Press', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
+  await page.reload()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  expect(await playerColors()).toEqual(lightPlayer)
+
+  await toggle.focus()
+  await page.keyboard.press('Space')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(root).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+})
+
 test('public navigation fades the content into the site background while the player stays in place', async ({ page }) => {
   await page.addInitScript(() => {
     const animate = Element.prototype.animate
