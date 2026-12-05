@@ -3,7 +3,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { z } from 'zod'
 import { unstable_cache } from 'next/cache'
 import { NextResponse } from 'next/server'
-import { initialRadioTracks, radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
+import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist, type RadioTrack } from './radio-playlist'
+import { fixedRadioTracks } from './radio-rotation'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -273,9 +274,9 @@ const cachedRadioPlaylist = unstable_cache(readRadioPlaylist, ['spotify-radio-pl
 export class RadioPlaylistError extends Error {}
 
 async function radioPlaylist() {
-  const tracks = process.env.SPOTIFY_RADIO_REFRESH_TOKEN
+  const tracks = process.env.RADIO_PLAYLIST_SOURCE === 'spotify' && process.env.SPOTIFY_RADIO_REFRESH_TOKEN
     ? await cachedRadioPlaylist().catch(() => { throw new RadioPlaylistError('The Spotify radio playlist is temporarily unavailable.') })
-    : initialRadioTracks
+    : fixedRadioTracks
   if (!tracks.length) throw new RadioPlaylistError('The Spotify radio playlist has no playable tracks.')
   return tracks
 }

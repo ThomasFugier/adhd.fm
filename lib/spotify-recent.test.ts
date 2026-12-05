@@ -1,7 +1,8 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '../app/api/spotify/[action]/route'
-import { initialRadioTracks, radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
+import { radioPlaylistId, resolveRadioLineup, resolveRadioPlaylist } from './radio-playlist'
+import { fixedRadioTracks } from './radio-rotation'
 
 vi.mock('server-only', () => ({}))
 vi.mock('next/cache', () => ({ unstable_cache: (read: () => unknown) => read }))
@@ -90,7 +91,8 @@ describe('Mode récent privé', () => {
   })
 
   it('returns the next three entries and refreshes the lineup at the playback boundary', async () => {
-    vi.stubEnv('SPOTIFY_RADIO_REFRESH_TOKEN', '')
+    vi.stubEnv('SPOTIFY_RADIO_REFRESH_TOKEN', 'unused-while-fixed')
+    vi.stubEnv('RADIO_PLAYLIST_SOURCE', 'fixed')
     const session = await connect()
     const time = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
@@ -98,8 +100,8 @@ describe('Mode récent privé', () => {
       const first = await get('radio-lineup', '', session)
       expect(first.ok).toBe(true)
       const lineup = await first.json()
-      const current = resolveRadioPlaylist(time, initialRadioTracks)
-      expect(lineup).toEqual(resolveRadioLineup(time, initialRadioTracks))
+      const current = resolveRadioPlaylist(time, fixedRadioTracks)
+      expect(lineup).toEqual(resolveRadioLineup(time, fixedRadioTracks))
       expect(lineup.refreshInMs).toBe(current.end - time)
       expect(lineup.upcoming).toHaveLength(3)
       expect(lineup.upcoming[0].start).toBe(current.end)
@@ -111,6 +113,7 @@ describe('Mode récent privé', () => {
   })
 
   it('reads the owner playlist and starts the same item and offset for independent listeners', async () => {
+    vi.stubEnv('RADIO_PLAYLIST_SOURCE', 'spotify')
     vi.stubEnv('SPOTIFY_RADIO_REFRESH_TOKEN', 'owner-refresh')
     const session = await connect()
     const time = Date.now()

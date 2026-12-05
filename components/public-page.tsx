@@ -128,7 +128,7 @@ function RadioPage() {
         </div>
       </div>
       <div className="show-strip">
-        <div className="show-names"><span className="mono show-label">SOURCE</span><a href={radioPlaylistUrl}>ADHD.FM playlist on Spotify <ArrowUpRight size={13} /></a></div>
+        <div className="show-names"><span className="mono show-label">SPOTIFY</span><a href={radioPlaylistUrl}>ADHD.FM playlist on Spotify <ArrowUpRight size={13} /></a></div>
         <TowerMark className="show-icon" />
       </div>
     </div>
