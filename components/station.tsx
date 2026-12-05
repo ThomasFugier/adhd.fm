@@ -13,6 +13,7 @@ import type { RecentTrack } from '../lib/recent-selection'
 import { useSpotifyWebPlayer } from '../lib/spotify-web-player'
 import { TowerMark } from './tower-mark'
 import { ThemeSwitch } from './theme-switch'
+import { SpotifyRadioEmbed } from './spotify-radio-embed'
 
 type SpotifyAccount = { checked: boolean; configured: boolean; connected: boolean; recentEnabled: boolean; browserAuthorized: boolean }
 type StationValue = {
@@ -24,7 +25,9 @@ type StationValue = {
   mode: PlaybackMode | 'SPOTIFY'
   radioTrack: ReturnType<typeof useSpotifyWebPlayer>['state']
   radioEmbedOpen: boolean
+  radioEmbedPlaylist: boolean
   openRadioEmbed: () => void
+  playRadioTrack: (uri: string) => void
   startingRadio: boolean
   radioError: string
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
@@ -43,6 +46,7 @@ export function useStation() {
 }
 
 const pages = [['/', 'Radio'], ['/press', 'Press'], ['/magazine', 'Magazine']] as const
+const radioPlaylistUri = `spotify:playlist:${radioPlaylistId}`
 
 class PlaybackRequestError extends Error {
   constructor(message: string, readonly status: number, readonly retryAfterMs = 0) { super(message) }
@@ -63,7 +67,8 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const { playback, volume, muted, setPlayback, setVolume, toggleMute } = usePlayer()
   const spotify = useSpotifyWebPlayer()
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
-  const [radioEmbedOpen, setRadioEmbedOpen] = useState(false)
+  const [radioEmbedUri, setRadioEmbedUri] = useState<string | null>(null)
+  const radioEmbedOpen = radioEmbedUri !== null
   const radioEmbed = useRef<HTMLElement>(null)
   const [radioMode, setRadioMode] = useState(false)
   const [startingRadio, setStartingRadio] = useState(false)
@@ -168,7 +173,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     const previousTrack = spotify.readPlayback()?.url
     setError('')
     setRadioError('')
-    setRadioEmbedOpen(false)
+    setRadioEmbedUri(null)
     setRadioMode(radio)
     setStartingRadio(radio)
     setRadioRetryAt(null)
@@ -253,7 +258,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
   }
 
   async function joinRadio() {
-    setRadioEmbedOpen(false)
+    setRadioEmbedUri(null)
     radioFailures.current = 0
     setRadioRetryAt(null)
     setRadioError('')
@@ -268,8 +273,8 @@ export function Station({ content, initialTime, children }: { content: Content; 
     catch (error) { setRadioError(error instanceof Error ? error.message : 'Could not join the stream.') }
   }
 
-  function openRadioEmbed() {
-    if (radioEmbedOpen) {
+  function playRadioTrack(uri: string) {
+    if (radioEmbedUri === uri) {
       radioEmbed.current?.focus()
       return
     }
@@ -281,8 +286,10 @@ export function Station({ content, initialTime, children }: { content: Content; 
     setRadioError('')
     setError('')
     setExpanded(false)
-    setRadioEmbedOpen(true)
+    setRadioEmbedUri(uri)
   }
+
+  const openRadioEmbed = () => playRadioTrack(radioPlaylistUri)
 
   useEffect(() => {
     if (radioEmbedOpen) radioEmbed.current?.focus()
@@ -338,7 +345,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const playSelection = (tracks: Track[], mode: PlaybackMode, context: string, at = 0) => {
     const queue = tracks.filter(item => item.audioUrl)
     if (!queue.length) return
-    setRadioEmbedOpen(false)
+    setRadioEmbedUri(null)
     setRadioMode(false)
     setStartingRadio(false)
     leaveSpotify()
@@ -436,7 +443,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     })
   }
   const value: StationValue = {
-    content, now, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum, radioEmbedOpen, openRadioEmbed,
+    content, now, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum, radioEmbedOpen, radioEmbedPlaylist: radioEmbedUri === radioPlaylistUri, openRadioEmbed, playRadioTrack,
     mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, startingRadio: startingRadio || retryingRadio, radioError,
     playSelection, spotifyBrowser: { ...spotify, error: retryingRadio ? '' : spotify.error }, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere, joinRadio,
   }
@@ -461,17 +468,8 @@ export function Station({ content, initialTime, children }: { content: Content; 
     </header>
     <main id="main" inert={expanded}>{children}</main>
     <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link></nav></footer>
-    {radioEmbedOpen ? <section ref={radioEmbed} tabIndex={-1} className="global-player radio-embed" aria-label="Global player">
-      <div className="radio-embed-inner">
-        <iframe
-          src={`https://open.spotify.com/embed/playlist/${radioPlaylistId}?theme=0`}
-          title="ADHD.FM Spotify playlist"
-          height={80}
-          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-        />
-        <button className="icon-button radio-embed-close" type="button" onClick={() => setRadioEmbedOpen(false)} aria-label="Close Spotify player"><X size={17} /></button>
-      </div>
+    {radioEmbedUri ? <section ref={radioEmbed} tabIndex={-1} className="global-player radio-embed" aria-label="Global player">
+      <SpotifyRadioEmbed uri={radioEmbedUri} onClose={() => setRadioEmbedUri(null)} />
     </section> : <section className={`global-player ${live ? 'player-live' : 'player-on-demand'} ${expanded ? 'player-expanded' : ''}`} aria-label="Global player" onKeyDown={event => { if (expanded && event.key === 'Escape') setExpanded(false) }}>
       {playerError && <p className="player-error" role="status">{playerError}</p>}
       <div className="player-inner">

@@ -267,11 +267,11 @@ describe('Mode récent privé', () => {
   it('returns the next three entries and refreshes the lineup at the playback boundary', async () => {
     vi.stubEnv('SPOTIFY_RADIO_REFRESH_TOKEN', 'unused-while-fixed')
     vi.stubEnv('RADIO_PLAYLIST_SOURCE', 'fixed')
-    const session = await connect()
+    vi.stubEnv('SPOTIFY_CLIENT_ID', '')
     const time = Date.now()
     const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
     try {
-      const first = await get('radio-lineup', '', session)
+      const first = await get('radio-lineup')
       expect(first.ok).toBe(true)
       const lineup = await first.json()
       const current = resolveRadioPlaylist(time, fixedRadioTracks)
@@ -281,7 +281,7 @@ describe('Mode récent privé', () => {
       expect(lineup.upcoming[0].start).toBe(current.end)
 
       clock.mockReturnValue(current.end)
-      const next = await (await get('radio-lineup', '', session)).json()
+      const next = await (await get('radio-lineup')).json()
       expect(next.upcoming.slice(0, 2)).toEqual(lineup.upcoming.slice(1))
     } finally { clock.mockRestore() }
   })

@@ -13,13 +13,49 @@ async function grantStudioAccess(page: Page, baseURL: string | undefined) {
   }])
 }
 
-test('the mobile radio opens a compact Spotify playlist without an ADHD.FM sign-in', async ({ page }) => {
+test('the mobile radio controls one compact Spotify player and can select an upcoming track', async ({ page }) => {
   const playlist = 'https://open.spotify.com/embed/playlist/0bDLK5QkdnxG7ckq0yrQqt?theme=0'
+  const scheduled = 'https://open.spotify.com/embed/track/3333333333333333333333?theme=0'
   await page.setViewportSize({ width: 320, height: 480 })
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
   }))
-  await page.route(playlist, route => route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' }))
+  await page.route('**/api/spotify/radio-lineup', route => route.fulfill({
+    json: { upcoming: [{ ...testRadioTracks[0], start: Date.now() + 180_000 }], refreshInMs: 180_000 },
+  }))
+  await page.route('https://open.spotify.com/embed/**', route => {
+    return route.fulfill({ contentType: 'text/html', body: '<button>Play</button>' })
+  })
+  await page.route('https://open.spotify.com/embed/iframe-api/v1', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      window.onSpotifyIframeApiReady({
+        createController(target, options, connected) {
+          const iframe = document.createElement('iframe')
+          const listeners = new Map()
+          iframe.height = options.height
+          function load(url) {
+            const parsed = new URL(url)
+            parsed.pathname = '/embed' + parsed.pathname
+            iframe.src = parsed.href
+          }
+          target.replaceWith(iframe)
+          load(options.url)
+          function update(isPaused) {
+            listeners.get('playback_update')({ data: { isPaused } })
+          }
+          connected({
+            loadEntity: load,
+            play() { update(false) },
+            pause() { update(true) },
+            addListener(event, callback) { listeners.set(event, callback) },
+            destroy() { iframe.remove() },
+          })
+          queueMicrotask(() => listeners.get('ready')())
+        },
+      })
+    `,
+  }))
   const privateRequests: string[] = []
   page.on('request', request => {
     if (/\/api\/spotify\/(web-token|play-radio|connect)(?:\?|$)/.test(request.url())) privateRequests.push(request.url())
@@ -27,15 +63,23 @@ test('the mobile radio opens a compact Spotify playlist without an ADHD.FM sign-
 
   await page.goto('/')
   const player = page.getByRole('region', { name: 'Global player' })
-  const frame = player.getByTitle('ADHD.FM Spotify playlist')
+  const frame = player.getByTitle('ADHD.FM Spotify player')
   await expect(frame).toHaveCount(0)
   await page.getByRole('button', { name: 'Listen to radio' }).click()
   await expect(frame).toHaveAttribute('src', playlist)
   await expect(frame).toBeInViewport({ ratio: 1 })
   expect((await frame.boundingBox())!.width).toBeGreaterThanOrEqual(280)
-  expect((await player.boundingBox())!.height).toBeLessThan(100)
+  expect((await player.boundingBox())!.height).toBeLessThan(125)
   expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(480)
   await expect(frame.contentFrame().getByRole('button', { name: 'Play' })).toBeVisible()
+  await player.getByRole('button', { name: 'Pause ADHD.FM' }).click()
+  await player.getByRole('button', { name: 'Play ADHD.FM' }).click()
+  await expect(player.getByRole('button', { name: 'Pause ADHD.FM' })).toBeVisible()
+  const originalFrame = await frame.elementHandle()
+  await page.getByRole('button', { name: /Play First radio track/ }).click()
+  await expect(frame).toHaveAttribute('src', scheduled)
+  expect(await originalFrame!.getAttribute('src')).toBe(scheduled)
+  await expect(frame).toHaveCount(1)
   expect(privateRequests).toEqual([])
 
   await page.getByRole('link', { name: 'Magazine', exact: true }).click()

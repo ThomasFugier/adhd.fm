@@ -107,6 +107,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (config && !result && request.cookies.has(radioOwnerCookie)) clearRadioOwner(response, config)
     return response
   }
+  if (action === 'radio-lineup') {
+    try { return NextResponse.json(await spotifyRadioLineup(), { headers }) }
+    catch (error) { return spotifyError(error, 'The radio lineup is temporarily unavailable.') }
+  }
   if (!config) return NextResponse.json({ error: 'Spotify is unavailable' }, { status: 503, headers })
   if (action === 'connect') {
     const recent = request.nextUrl.searchParams.get('mode') === 'recent'
@@ -116,9 +120,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (action === 'callback') return finishSpotify(config, request.nextUrl.searchParams, request.cookies.get('ho_spotify_pkce')?.value)
   if (action === 'recent') {
     return privateSpotify(request, config, [recentScope], 'Recent tracks are temporarily unavailable.', async session => ({ tracks: await spotifyRecentlyPlayed(session) }))
-  }
-  if (action === 'radio-lineup') {
-    return privateSpotify(request, config, spotifySdkScopes, 'The radio lineup is temporarily unavailable.', spotifyRadioLineup)
   }
   if (action === 'web-token') {
     const fetchSite = request.headers.get('sec-fetch-site')
