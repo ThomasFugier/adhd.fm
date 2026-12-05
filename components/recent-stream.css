@@ -9,6 +9,9 @@
 .recent-actions form { display: contents }
 .recent-grid .recent-status { color: var(--muted); font-size: .9rem }
 .recent-playback, .recent-list-heading { margin-top: 20px }
+.recent-other-device { margin-top: 12px; font-size: .9rem }
+.recent-other-device summary { width: fit-content; cursor: pointer }
+.recent-other-device .recent-actions { margin-top: 8px }
 .recent-list-heading { justify-content: space-between; align-items: center }
 .recent-list-heading .outline-button { min-height: 38px; padding: 5px 12px; font-size: .86rem }
 .recent-device { display: grid; gap: 3px; font-size: .78rem; min-width: 0; max-width: 100% }

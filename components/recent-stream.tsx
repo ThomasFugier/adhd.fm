@@ -26,7 +26,7 @@ function nextPoll(response: Response) {
 }
 
 export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: boolean; oauthResult?: string }) {
-  const { content, current, playSelection, stop } = useStation()
+  const { content, current, playSelection, stop, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere } = useStation()
   const [demo, setDemo] = useState<Track[]>([])
   const [watch, setWatch] = useState(false)
   const [tracks, setTracks] = useState<RecentTrack[]>([])
@@ -114,7 +114,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
       const response = await fetch('/api/spotify/devices', { cache: 'no-store' })
       if (!response.ok) throw new Error(await responseError(response, 'Spotify devices are unavailable.'))
       const { devices } = await response.json() as { devices: Device[] }
-      const available = devices.filter(device => device.id && !device.is_restricted)
+      const available = devices.filter(device => device.id && device.id !== spotifyBrowser.deviceId && !device.is_restricted)
       setDevices(available)
       setDeviceId(value => available.some(device => device.id === value) ? value : '')
       if (!available.length) setTransfer({ busy: false, message: 'Open Spotify on a device, then search again.' })
@@ -139,6 +139,16 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
       setTransfer({ busy: false, message: target ? `Playback started on ${target}.` : 'Playback started in Spotify.' })
     } catch (error) {
       setTransfer({ busy: false, message: error instanceof Error ? error.message : 'Could not start Spotify playback.' })
+    }
+  }
+
+  async function launchInBrowser() {
+    setTransfer({ busy: true, message: 'Starting Spotify in the ADHD.FM player…' })
+    try {
+      await playSpotifyHere(tracks)
+      setTransfer({ busy: false, message: 'Selection sent to the ADHD.FM player.' })
+    } catch (error) {
+      setTransfer({ busy: false, message: error instanceof Error ? error.message : 'Could not start Spotify in this browser.' })
     }
   }
 
@@ -169,15 +179,24 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
           {status && <p className="recent-status" role="status">{status}</p>}
           {tracks.length > 0 && <>
             <div className="recent-actions recent-playback">
-              <button type="button" className="outline-button" onClick={loadDevices} disabled={devicesBusy || transfer.busy}>{devicesBusy ? 'Searching…' : 'Find my devices'}</button>
-              {devices.length > 0 && <label className="recent-device">Spotify device
-                <select value={deviceId} onChange={event => setDeviceId(event.target.value)} disabled={transfer.busy}>
-                  <option value="">Select a device</option>
-                  {devices.map(device => <option key={device.id} value={device.id!}>{device.name}{device.is_active ? ' · active' : ''}</option>)}
-                </select>
-              </label>}
-              {devices.length > 0 && <button type="button" className="solid-button" onClick={launchSpotify} disabled={!deviceId || devicesBusy || transfer.busy}>Play selection on Spotify</button>}
+              {spotifyBrowser.status === 'ready' && spotifyBrowser.deviceId
+                ? <button type="button" className="solid-button" onClick={launchInBrowser} disabled={transfer.busy || devicesBusy}>Play in the ADHD.FM player</button>
+                : <button type="button" className="solid-button" onClick={enableSpotifyBrowser} disabled={spotifyBrowser.status === 'connecting' || transfer.busy || devicesBusy}>{spotifyBrowser.status === 'connecting' ? 'Connecting browser player…' : 'Enable Spotify in this browser'}</button>}
             </div>
+            {spotifyBrowser.error && <p className="recent-status" role="status">{spotifyBrowser.error}</p>}
+            <details className="recent-other-device">
+              <summary>Play on another device</summary>
+              <div className="recent-actions">
+                <button type="button" className="outline-button" onClick={loadDevices} disabled={devicesBusy || transfer.busy}>{devicesBusy ? 'Searching…' : 'Find my devices'}</button>
+                {devices.some(device => device.id !== spotifyBrowser.deviceId) && <label className="recent-device">Spotify device
+                  <select value={deviceId === spotifyBrowser.deviceId ? '' : deviceId} onChange={event => setDeviceId(event.target.value)} disabled={transfer.busy}>
+                    <option value="">Select a device</option>
+                    {devices.filter(device => device.id !== spotifyBrowser.deviceId).map(device => <option key={device.id} value={device.id!}>{device.name}{device.is_active ? ' · active' : ''}</option>)}
+                  </select>
+                </label>}
+                {devices.length > 0 && <button type="button" className="outline-button" onClick={launchSpotify} disabled={!deviceId || deviceId === spotifyBrowser.deviceId || devicesBusy || transfer.busy}>Play selection on Spotify</button>}
+              </div>
+            </details>
             {transfer.message && <p className="recent-status" role="status">{transfer.message}</p>}
             <div className="recent-list-heading">
               <h3>Current selection</h3>

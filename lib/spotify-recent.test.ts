@@ -6,7 +6,8 @@ vi.mock('server-only', () => ({}))
 
 const origin = 'http://127.0.0.1:3000'
 const callback = `${origin}/api/spotify/callback`
-const recentScopes = 'user-read-playback-state user-read-recently-played user-modify-playback-state'
+const connectScopes = 'user-read-playback-state user-read-recently-played user-modify-playback-state'
+const recentScopes = `${connectScopes} streaming`
 const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
 const track = { uri, name: 'Titre', artists: [{ name: 'Artiste' }], album: { images: [{ url: 'https://i.scdn.co/image/test' }] } }
 const transport = vi.fn<typeof fetch>()
@@ -87,6 +88,30 @@ describe('Mode récent privé', () => {
     expect((await play(session, 'https://preview.radio.example', [uri], hosted)).status).toBe(403)
     transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
     expect(await (await play(session, hosted, [uri], hosted)).json()).toEqual({ ok: true })
+  })
+
+  it('only serves a non-cacheable browser playback token to a streaming session on the configured origin', async () => {
+    const hosted = 'https://radio.example'
+    vi.stubEnv('SPOTIFY_REDIRECT_URI', `${hosted}/api/spotify/callback`)
+    expect((await get('web-token', '', '', hosted)).status).toBe(401)
+    const oldSession = await connect(connectScopes, 3600, hosted)
+    expect((await get('web-token', '', oldSession, hosted)).status).toBe(403)
+
+    const session = await connect(recentScopes, 1, hosted)
+    expect((await get('web-token', '', session, 'https://preview.radio.example')).status).toBe(403)
+    const crossOrigin = new NextRequest(`${hosted}/api/spotify/web-token`, {
+      headers: { cookie: session, host: 'radio.example', 'sec-fetch-site': 'cross-site' },
+    })
+    expect((await GET(crossOrigin, { params: Promise.resolve({ action: 'web-token' }) })).status).toBe(403)
+
+    transport.mockResolvedValueOnce(Response.json({
+      access_token: 'fresh-access', refresh_token: 'fresh-refresh', expires_in: 3600,
+    }))
+    const result = await get('web-token', '', session, hosted)
+    expect(result.status).toBe(200)
+    expect(result.headers.get('Cache-Control')).toBe('no-store')
+    expect(result.cookies.get('ho_spotify')?.httpOnly).toBe(true)
+    expect(await result.json()).toEqual({ accessToken: 'fresh-access' })
   })
 
   it('déduplique les écoutes et ne conserve que les titres Spotify lisibles', async () => {

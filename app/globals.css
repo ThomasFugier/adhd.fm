@@ -129,6 +129,8 @@ progress::-moz-progress-bar { background: var(--accent) }
 .player-song, .player-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .player-song { font-weight: 730; font-size: .96rem }
 .player-artist { font-size: .79rem; color: var(--dark-muted) }
+.player-spotify { white-space: nowrap }
+.player-spotify svg { width: 12px; height: 12px; vertical-align: -.16em }
 .player-core { min-width: 0; display: grid; align-content: center; justify-items: center; gap: 3px }
 .player-controls { display: flex; align-items: center; justify-content: center; gap: 11px }
 .player-play { border: 0; display: grid; place-items: center; border-radius: 50%; width: 38px; height: 38px; background: var(--paper); color: var(--ink); flex: 0 0 auto }

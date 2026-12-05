@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
   checkSpotify, clearSpotify, finishSpotify, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  sessionCookie, spotifyConfig, spotifyDevices, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify,
+  sessionCookie, spotifyConfig, spotifyDevices, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify, streamingScope,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -80,6 +80,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (action === 'callback') return finishSpotify(config, request.nextUrl.searchParams, request.cookies.get('ho_spotify_pkce')?.value)
   if (action === 'recent') {
     return privateSpotify(request, config, [recentScope], 'Recent tracks are temporarily unavailable.', async session => ({ tracks: await spotifyRecentlyPlayed(session) }))
+  }
+  if (action === 'web-token') {
+    const fetchSite = request.headers.get('sec-fetch-site')
+    if (fetchSite && fetchSite !== 'same-origin') return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
+    return privateSpotify(request, config, [streamingScope], 'Spotify browser playback is temporarily unavailable.', async session => ({ accessToken: session.access }))
   }
   if (action === 'devices') {
     try {
