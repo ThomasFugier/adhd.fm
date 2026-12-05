@@ -443,7 +443,7 @@ test('a linked account without playback permission gets the Spotify playback con
   await expect(consent.getByRole('button', { name: 'Reconnect for playback' })).toBeVisible()
 })
 
-test('dark mode styles the radio panel and badge, preserves the player, and survives navigation and reload', async ({ page }, testInfo) => {
+test('dark mode inverts the radio panel and badge, preserves the player, and survives navigation and reload', async ({ page }, testInfo) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: false, recentEnabled: true, browserAuthorized: false },
   }))
@@ -452,6 +452,7 @@ test('dark mode styles the radio panel and badge, preserves the player, and surv
   const toggle = page.getByRole('button', { name: 'Dark mode' })
   const root = page.locator('html')
   const stage = page.locator('.stage-grid')
+  const badge = page.locator('.air-signal')
   const player = page.getByRole('region', { name: 'Global player' })
   const playerColors = () => player.evaluate(element => {
     const styles = getComputedStyle(element)
@@ -466,15 +467,18 @@ test('dark mode styles the radio panel and badge, preserves the player, and surv
   expect(brand!.x + brand!.width).toBeLessThan(account!.x)
   await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(stage).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+  await expect(stage).toHaveCSS('color', 'rgb(238, 236, 229)')
+  await expect(badge).toHaveText('LIVE RADIO')
+  await expect(badge).toHaveCSS('background-color', 'rgb(23, 23, 23)')
+  await expect(badge).toHaveCSS('color', 'rgb(238, 236, 229)')
 
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await expect(root).toHaveCSS('background-color', 'rgb(23, 23, 23)')
-  await expect(stage).toHaveCSS('background-color', 'rgb(37, 37, 33)')
-  await expect(stage).toHaveCSS('color', 'rgb(238, 236, 229)')
-  const badge = page.locator('.air-signal')
-  await expect(badge).toHaveCSS('background-color', 'rgb(23, 23, 23)')
-  await expect(badge).toHaveCSS('color', 'rgb(238, 236, 229)')
+  await expect(stage).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+  await expect(stage).toHaveCSS('color', 'rgb(23, 23, 23)')
+  await expect(badge).toHaveCSS('background-color', 'rgb(238, 236, 229)')
+  await expect(badge).toHaveCSS('color', 'rgb(23, 23, 23)')
   expect(await playerColors()).toEqual(lightPlayer)
   expect(await root.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
   expect(await root.evaluate(element => element.scrollHeight)).toBeLessThanOrEqual(480)
