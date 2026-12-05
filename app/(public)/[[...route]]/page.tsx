@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation'
 import { PublicPage } from '../../../components/public-page'
 import { GenerativeLab } from '../../../components/generative-lab'
-import { RecentStream } from '../../../components/recent-stream'
+import { SpotifyAccountPage } from '../../../components/recent-stream'
 import { readContent } from '../../../lib/database'
 
 export default async function Page({ params, searchParams }: { params: Promise<{ route?: string[] }>; searchParams: Promise<{ spotify?: string | string[] }> }) {
@@ -11,7 +11,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   if (section === 'lab' && route.length === 1) return <GenerativeLab />
   if (section === 'recent' && route.length === 1) {
     const { spotify } = await searchParams
-    return <RecentStream oauthResult={typeof spotify === 'string' ? spotify : undefined} />
+    return <SpotifyAccountPage oauthResult={typeof spotify === 'string' ? spotify : undefined} />
   }
   if (route.length > 2 || (section !== 'press' && section !== 'magazine')) notFound()
   const articles = readContent().articles.filter(article => article.section === section).sort((a, b) => b.date.localeCompare(a.date))

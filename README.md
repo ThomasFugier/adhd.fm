@@ -40,11 +40,9 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 La liste de titres publiée dans `lib/radio-playlist.ts` est commune à tous les auditeurs. Mettez-la à jour lorsque la playlist change, avec les URI et durées en millisecondes des titres disponibles.
 
-## Flux récent
+## Compte Spotify
 
-Depuis la Radio, ouvrez **Recent stream** pour vérifier l’état de la connexion Spotify. La sélection est disponible avec un compte connecté et les permissions de lecture requises.
-
-Pour activer l’intégration, configurez l’application Spotify et définissez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Dans **Recent stream**, cliquez sur **Link your Spotify account** pour connecter un compte Premium ou **Reconnect for playback** pour compléter ses permissions. Une fois la sélection chargée, cliquez sur **Play recent tracks** dans le lecteur du bas. Le lecteur reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours. [Documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé)
+Configurez l’application Spotify et définissez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Sur **Spotify account** (`/recent`), cliquez sur **Link your Spotify account** pour connecter un compte Premium ou sur **Reconnect for playback** pour compléter ses permissions. **Disconnect Spotify** met fin à la session. [Documentation d’intégration](SPOTIFY_LIMITATIONS.md#compte-spotify)
 
 ## Vérifier
 

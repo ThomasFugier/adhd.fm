@@ -1,21 +1,9 @@
-.recent-back { font: .81rem/1.5 var(--mono); white-space: nowrap }
-.recent-grid { max-width: 760px; padding-top: 24px }
-.recent-grid h2 { font-size: clamp(1.6rem, 3vw, 2.6rem); font-weight: 850; line-height: 1.05; letter-spacing: -.05em }
-.recent-grid p { margin: 12px 0 16px; max-width: 52ch }
-.recent-grid .recent-integration { margin: 0 0 7px; color: var(--muted) }
-.recent-grid .recent-connection { border-left: 2px solid currentColor; padding-left: 10px; margin-block: 16px; font: 700 .88rem/1.5 var(--mono) }
-.recent-actions, .recent-list-heading { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap }
-.recent-actions form { display: contents }
-.recent-grid .recent-status { color: var(--muted); font-size: .9rem }
-.recent-list-heading { margin-top: 20px }
-.recent-list-heading { justify-content: space-between; align-items: center }
-.recent-list-heading .outline-button { min-height: 38px; padding: 5px 12px; font-size: .86rem }
-.recent-tracks { padding: 0; list-style: none; margin-block: 12px; border-top: 1px solid var(--line) }
-.recent-tracks li { display: flex; align-items: center; gap: 10px; border-bottom: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; font-size: .9rem }
-.recent-tracks img { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain }
-.recent-provider { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: .75rem var(--mono); white-space: nowrap }
-.recent-provider img { width: 14px; height: 14px; flex-basis: 14px }
-.recent-disconnect { min-height: 46px; border: 0; background: transparent; padding: 8px; text-decoration: underline; text-underline-offset: .25em }
-@media (max-width: 740px) {
-  .recent-back { white-space: normal }
-}
+.spotify-account-page { max-width: 650px; padding-block: clamp(32px, 8vh, 80px) }
+.spotify-account-page header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--ink); padding-bottom: 18px }
+.spotify-account-page h1 { font-size: clamp(2rem, 6vw, 3.65rem); line-height: 1; font-weight: 850; letter-spacing: -.05em }
+.spotify-account-back { font: .78rem var(--mono) }
+.spotify-account-panel { margin-top: 20px; padding: 18px; border: 1px solid var(--line) }
+.spotify-account-panel p { margin: 0 0 10px }
+.spotify-account-panel .spotify-account-status { margin: 0; font: 500 .9rem/1.5 var(--mono) }
+.spotify-account-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px }
+.spotify-account-actions:empty { display: none }

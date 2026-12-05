@@ -27,11 +27,9 @@ type StationValue = {
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
   spotifyBrowser: Pick<ReturnType<typeof useSpotifyWebPlayer>, 'status' | 'deviceId' | 'error' | 'state'>
   spotifyAccount: SpotifyAccount
-  markSpotifyDisconnected: () => void
   enableSpotifyBrowser: () => void
   playSpotifyHere: (selection: RecentTrack[]) => Promise<void>
   joinRadio: () => Promise<void>
-  setRecentSelection: (selection: RecentTrack[]) => void
 }
 const StationContext = createContext<StationValue | null>(null)
 
@@ -58,12 +56,10 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const { playback, volume, muted, setPlayback, setVolume, toggleMute } = usePlayer()
   const spotify = useSpotifyWebPlayer()
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
-  const [recentSelection, setRecentSelection] = useState<RecentTrack[]>([])
   const [radioMode, setRadioMode] = useState(false)
   const [startingRadio, setStartingRadio] = useState(false)
   const [radioClockOffset, setRadioClockOffset] = useState(0)
   const radioRequestedStart = useRef<number | undefined>(undefined)
-  const [startingRecent, setStartingRecent] = useState(false)
   const spotifyRequest = useRef(0)
   const pendingSpotifyPost = useRef<Promise<Response | undefined>>(Promise.resolve(undefined))
   const radioSlot = resolveRadioPlaylist(now + radioClockOffset)
@@ -336,15 +332,6 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const title = spotifyMode ? spotifyTrack?.title ?? (radioMode ? stationName : 'Spotify') : track?.title ?? stationName
   const artist = spotifyMode ? spotifyTrack?.artist ?? (radioMode ? 'Playlist radio' : 'Browser playback') : track?.artist ?? 'Radio'
   const album = spotifyMode ? spotifyTrack?.album : track?.album
-  const offerRecent = pathname === '/recent' && recentSelection.length > 0 && spotifyQueue !== recentSelection
-
-  async function playRecentSelection() {
-    if (!spotify.deviceId) return enableSpotifyBrowser()
-    setStartingRecent(true)
-    try { await playSpotifyHere(recentSelection) }
-    catch (error) { setError(error instanceof Error ? error.message : 'Could not play recent tracks in this tab.') }
-    finally { setStartingRecent(false) }
-  }
   const controlSpotify = (command: () => Promise<void>) => {
     setError('')
     void command().catch(() => { setError('Spotify could not complete that playback command.') })
@@ -359,7 +346,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const value: StationValue = {
     content, now, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum,
     mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, radioTitle: radioSlot.track.title, startingRadio,
-    playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinRadio, setRecentSelection,
+    playSelection, spotifyBrowser: spotify, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere, joinRadio,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -389,9 +376,6 @@ export function Station({ content, initialTime, children }: { content: Content; 
           </div>
         </div>
         <div className="player-core">
-          {offerRecent && <button className="player-context" type="button" onClick={playRecentSelection} disabled={startingRecent || spotify.status === 'connecting'}>
-            {spotify.status === 'connecting' ? 'Preparing Spotify…' : spotify.deviceId ? 'Play recent tracks' : 'Enable the ADHD.FM player'}
-          </button>}
           {live ? (
             <span className="player-live-status" role="status"><span className={`signal-dot ${active ? '' : 'offline'}`} />{active ? 'Listening live' : startingRadio ? 'Joining stream…' : 'Off air'}</span>
           ) : <>
@@ -423,7 +407,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
         {dialog === 'spotify' ? <>
           <h2 id="modal-heading">Spotify</h2>
           {account.recentEnabled
-            ? <p>{account.connected && !account.browserAuthorized ? 'Your account is linked. Reconnect once to allow playback in the ADHD.FM player.' : 'Connect your Spotify Premium account to play your recent tracks in the ADHD.FM player.'}</p>
+            ? <p>{account.connected && !account.browserAuthorized ? 'Your account is linked. Reconnect once to allow playback in the ADHD.FM player.' : 'Connect your Spotify Premium account to listen in the ADHD.FM player.'}</p>
             : <p>Spotify playback in the {stationName} player is unavailable in this configuration.</p>}
           {account.configured && (!account.connected || (account.recentEnabled && !account.browserAuthorized)) && (
             <form action="/api/spotify/connect" method="get">

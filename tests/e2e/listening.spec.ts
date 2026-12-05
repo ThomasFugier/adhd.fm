@@ -29,31 +29,45 @@ test('radio and magazine show when audio is unavailable', async ({ page }) => {
   await expect(player.getByRole('status')).toHaveText('Off air')
 })
 
-test('recent stream shows when Spotify is unavailable and offers no demo playback', async ({ page, request }) => {
+test('Spotify account displays when connection is unavailable', async ({ page, request }) => {
   const privateHistory = await request.get('/api/spotify/recent')
   expect(privateHistory.ok()).toBe(false)
   await page.goto('/recent')
-  await expect(page.getByRole('heading', { name: 'Recent stream.' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Spotify account' })).toBeVisible()
   await expect(page.getByText('Spotify not configured', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: /Play shuffled demo|Play recent tracks/ })).toHaveCount(0)
-  await expect(page.getByRole('list', { name: 'Demo queue' })).toHaveCount(0)
+  await expect(page.getByRole('main').getByRole('button')).toHaveCount(0)
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByRole('status')).toHaveText('Off air')
 })
 
-test('recent stream uses the actual Spotify session to display the connection state', async ({ page }) => {
+test('Spotify account connects or disconnects without loading listening history', async ({ page }) => {
   let connected = false
+  let historyRequests = 0
+  await page.route('**/api/spotify/recent', route => {
+    historyRequests++
+    return route.fulfill({ json: { tracks: [{ title: 'Recent track' }] } })
+  })
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected, recentEnabled: true, browserAuthorized: connected },
   }))
+  await page.route('**/api/spotify/disconnect?mode=recent', route => {
+    connected = false
+    return route.fulfill({ status: 303, headers: { Location: '/recent?spotify=disconnected' } })
+  })
   const recentStatus = page.getByRole('main').getByRole('status').filter({ hasText: /^Spotify (not connected|connected)$/ })
   await page.goto('/recent?spotify=connected')
   await expect(recentStatus).toHaveText('Spotify not connected')
-  await expect(page.getByRole('button', { name: 'Connect Spotify', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Link your Spotify account', exact: true })).toBeVisible()
   connected = true
   await page.reload()
   await expect(recentStatus).toHaveText('Spotify connected')
   await expect(page.getByRole('link', { name: 'Spotify connected', exact: true })).toBeVisible()
+  const accountPage = page.getByRole('main')
+  await expect(accountPage.getByRole('button')).toHaveCount(1)
+  await expect(accountPage.getByRole('list')).toHaveCount(0)
+  await accountPage.getByRole('button', { name: 'Disconnect Spotify' }).click()
+  await expect(recentStatus).toHaveText('Spotify not connected')
+  expect(historyRequests).toBe(0)
 })
 
 async function mockSpotifyTab(page: Page) {
@@ -102,44 +116,12 @@ async function mockSpotifyTab(page: Page) {
     page.evaluate(detail => window.dispatchEvent(new CustomEvent('confirm-test-spotify-playback', { detail })), track)
 }
 
-test('recent tracks use the global ADHD.FM player and stay in the same tab', async ({ page }) => {
-  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
-  const confirmPlayback = await mockSpotifyTab(page)
-  await page.route('**/api/spotify/recent', route => route.fulfill({
-    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
-  }))
-  await page.goto('/recent')
-  await expect(page.getByText('Play on another device', { exact: true })).toHaveCount(0)
-  const playbackRequest = page.waitForRequest('**/api/spotify/play-recent')
-  const player = page.getByRole('region', { name: 'Global player' })
-  await player.getByRole('button', { name: 'Play recent tracks' }).click()
-  expect((await playbackRequest).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri] })
-  await confirmPlayback({ uri, name: 'Recent track', artist: 'An artist' })
-  await expect(player.getByText('Recent track', { exact: true })).toBeVisible()
-  await expect(player.getByText('On demand', { exact: true })).toBeVisible()
-  await expect(player.getByRole('button', { name: 'Previous track' })).toBeEnabled()
-  await expect(player.getByRole('button', { name: 'Next track' })).toBeEnabled()
-  await expect(player.getByRole('slider', { name: 'Playback position' })).toBeEnabled()
-  await page.getByRole('link', { name: 'Press', exact: true }).click()
-  await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
-  await player.getByRole('button', { name: 'Pause', exact: true }).click()
-  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
-  await expect(page.locator('iframe[src*="open.spotify.com"]')).toHaveCount(0)
-  expect(page.context().pages()).toHaveLength(1)
-  await player.getByRole('button', { name: 'Back to radio' }).click()
-  await expect(player.getByText('Live radio', { exact: true })).toBeVisible()
-  await expect(player.getByRole('button', { name: 'Next track' })).toHaveCount(0)
-})
-
-test('a Spotify SDK connection without a ready event times out and can be retried', async ({ page }) => {
-  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+test('a Spotify SDK connection without a ready event can be retried on Radio', async ({ page }) => {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
   }))
-  await page.route('**/api/spotify/recent', route => route.fulfill({
-    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
-  }))
   await page.route('**/api/spotify/web-token', route => route.fulfill({ json: { accessToken: 'test-token' } }))
+  await page.route('**/api/spotify/play-radio', route => route.fulfill({ status: 503, json: { error: 'Test playback unavailable' } }))
   await page.addInitScript(() => {
     let connections = 0
     class TestSpotifyPlayer {
@@ -161,12 +143,13 @@ test('a Spotify SDK connection without a ready event times out and can be retrie
   })
 
   await page.clock.install()
-  await page.goto('/recent')
+  await page.goto('/')
   await expect(page.locator('html')).toHaveAttribute('data-spotify-token-delivered', '1')
   await page.clock.fastForward(20_000)
   await expect(page.getByText('Spotify did not register this tab as a player.', { exact: false })).toBeVisible()
-  await page.getByRole('button', { name: 'Enable the ADHD.FM player' }).click()
-  await expect(page.getByRole('region', { name: 'Global player' }).getByRole('button', { name: 'Play recent tracks' })).toBeEnabled()
+  const retry = page.waitForRequest('**/api/spotify/play-radio')
+  await page.getByRole('button', { name: 'Listen to radio' }).click()
+  expect((await retry).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab' })
 })
 
 test('radio joins the shared playlist clock and yields to article playback', async ({ page }) => {
