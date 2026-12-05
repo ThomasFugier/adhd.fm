@@ -7,7 +7,6 @@ import { Artwork, useStation } from './station'
 import './recent-stream.css'
 
 const pollInterval = 120_000
-type Transfer = { busy: boolean; message: string }
 
 async function responseError(response: Response, fallback: string) {
   const body: { error?: string } = await response.json().catch(() => ({}))
@@ -23,7 +22,7 @@ function nextPoll(response: Response) {
 }
 
 export function RecentStream({ oauthResult }: { oauthResult?: string }) {
-  const { spotifyBrowser, spotifyAccount, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere } = useStation()
+  const { spotifyBrowser, spotifyAccount, markSpotifyDisconnected, enableSpotifyBrowser, setRecentSelection } = useStation()
   const [watchPreference, setWatch] = useState<boolean | null>(null)
   const recentAvailable = spotifyAccount.recentEnabled
   const watch = recentAvailable && spotifyAccount.browserAuthorized && (watchPreference ?? true)
@@ -35,7 +34,10 @@ export function RecentStream({ oauthResult }: { oauthResult?: string }) {
   const prepared = useRef(false)
   const [tracks, setTracks] = useState<RecentTrack[]>([])
   const [status, setStatus] = useState('')
-  const [transfer, setTransfer] = useState<Transfer>({ busy: false, message: '' })
+  useEffect(() => {
+    setRecentSelection(watch ? tracks : [])
+    return () => setRecentSelection([])
+  }, [setRecentSelection, tracks, watch])
 
   useEffect(() => {
     if (!watch || !tracks.length || prepared.current) return
@@ -100,19 +102,8 @@ export function RecentStream({ oauthResult }: { oauthResult?: string }) {
     setStatus(watch ? 'History updates stopped.' : 'Looking up your recent tracks…')
     if (watch) {
       setTracks([])
-      setTransfer({ busy: false, message: '' })
     }
     setWatch(!watch)
-  }
-
-  async function launchInBrowser() {
-    setTransfer({ busy: true, message: 'Starting Spotify in the ADHD.FM player…' })
-    try {
-      await playSpotifyHere(tracks)
-      setTransfer({ busy: false, message: '' })
-    } catch (error) {
-      setTransfer({ busy: false, message: error instanceof Error ? error.message : 'Could not start Spotify in this browser.' })
-    }
   }
 
   return <section className="page-wrap editorial-page recent-stream">
@@ -132,27 +123,21 @@ export function RecentStream({ oauthResult }: { oauthResult?: string }) {
           <div className="recent-actions">
             <form action="/api/spotify/connect" method="get">
               <input type="hidden" name="mode" value="recent" />
-              <button type="submit" className={spotifyAccount.browserAuthorized ? 'outline-button' : 'solid-button'} disabled={transfer.busy}>
+              <button type="submit" className={spotifyAccount.browserAuthorized ? 'outline-button' : 'solid-button'}>
                 {spotifyAccount.browserAuthorized ? 'Reconnect Spotify' : spotifyAccount.connected ? 'Reconnect for playback' : 'Link your Spotify account'}
               </button>
             </form>
-            {spotifyAccount.browserAuthorized && <button type="button" className="outline-button" onClick={toggleWatch} disabled={transfer.busy}>{watch ? 'Stop watching' : 'Watch recent tracks'}</button>}
+            {spotifyAccount.browserAuthorized && <button type="button" className="outline-button" onClick={toggleWatch}>{watch ? 'Stop watching' : 'Watch recent tracks'}</button>}
             {spotifyAccount.connected && <form action="/api/spotify/disconnect?mode=recent" method="post">
-              <button type="submit" className="recent-disconnect" disabled={transfer.busy}>Disconnect account</button>
+              <button type="submit" className="recent-disconnect">Disconnect account</button>
             </form>}
           </div>
           {status || watch ? <p className="recent-status" role="status">{status || 'Looking up your recent tracks…'}</p> : null}
           {watch && tracks.length > 0 && <>
-            <div className="recent-actions recent-playback">
-              {spotifyBrowser.status === 'ready' && spotifyBrowser.deviceId
-                ? <button type="button" className="solid-button" onClick={launchInBrowser} disabled={transfer.busy}>Play in the ADHD.FM player</button>
-                : <button type="button" className="solid-button" onClick={enableSpotifyBrowser} disabled={spotifyBrowser.status === 'connecting' || transfer.busy}>{spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player…' : 'Enable the ADHD.FM player'}</button>}
-            </div>
             {spotifyBrowser.error && <p className="recent-status" role="status">{spotifyBrowser.error}</p>}
-            {transfer.message && <p className="recent-status" role="status">{transfer.message}</p>}
             <div className="recent-list-heading">
               <h3>Current selection</h3>
-              <button className="outline-button" type="button" onClick={() => setTracks(items => shuffleRecent(items, track => track.uri, items[0]?.uri))} disabled={tracks.length < 2 || transfer.busy}>Shuffle again</button>
+              <button className="outline-button" type="button" onClick={() => setTracks(items => shuffleRecent(items, track => track.uri, items[0]?.uri))} disabled={tracks.length < 2}>Shuffle again</button>
             </div>
             <ol className="recent-tracks">
               {tracks.map(track => <li key={track.uri}>

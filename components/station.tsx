@@ -3,7 +3,7 @@
 import { MotionLink as Link } from './page-transition'
 import { usePathname, useRouter } from 'next/navigation'
 import { ChevronDown, ChevronUp, ListMusic, Pause, Play, Radio, SkipBack, SkipForward, Volume2, VolumeX, X } from 'lucide-react'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { stationName, type Content, type Track } from '../lib/content'
 import { RecordedPlaybackProvider, type PlaybackMode } from '../lib/playback'
 import { livePlayback, usePlayer } from '../lib/player-store'
@@ -20,6 +20,7 @@ type StationValue = {
   radio: ReturnType<typeof resolveQueuedRadio>
   playing: boolean
   mode: PlaybackMode | 'SPOTIFY'
+  followingSchedule: boolean
   current?: Track
   returnLive: () => void
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
@@ -29,7 +30,7 @@ type StationValue = {
   enableSpotifyBrowser: () => void
   playSpotifyHere: (selection: RecentTrack[]) => Promise<void>
   joinScheduledListening: () => Promise<void>
-  toggleSpotify: () => void
+  setRecentSelection: (selection: RecentTrack[]) => void
 }
 const StationContext = createContext<StationValue | null>(null)
 
@@ -42,7 +43,7 @@ export function useStation() {
 const pages = [['/', 'Radio'], ['/press', 'Press'], ['/magazine', 'Magazine']] as const
 
 function broadcastKey(entry?: BroadcastEntry) {
-  return entry ? `${entry.start}:${entry.track.id}:${entry.track.audioUrl ?? ''}` : ''
+  return entry ? `${entry.start}:${entry.track.id}:${entry.track.audioUrl ?? entry.track.spotifyUri ?? ''}` : ''
 }
 
 export function Station({ content, entries, fallback, initialTime, children }: { content: Content; entries: BroadcastEntry[]; fallback: Track[]; initialTime: number; children: React.ReactNode }) {
@@ -60,7 +61,12 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const { playback, volume, muted, setPlayback, setVolume, toggleMute } = usePlayer()
   const spotify = useSpotifyWebPlayer()
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
+  const [recentSelection, setRecentSelection] = useState<RecentTrack[]>([])
+  const [followingSchedule, setFollowingSchedule] = useState(false)
+  const [startingRecent, setStartingRecent] = useState(false)
+  const streamSlot = useRef<string | undefined>(undefined)
   const spotifyRequest = useRef(0)
+  const pendingSpotifyPost = useRef<Promise<Response | undefined>>(Promise.resolve(undefined))
   const radio = useMemo(() => resolveQueuedRadio(entries, fallback, now), [entries, fallback, now])
   const isLive = playback.mode === 'RADIO'
   const candidate = isLive ? radio?.current.track : playback.queue[playback.index]
@@ -70,9 +76,17 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const key = isLive ? broadcastKey(radio?.current) : `${playback.index}:${track?.id}`
 
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 250)
+    const updateTime = () => setNow(Date.now())
+    const timer = window.setInterval(updateTime, 250)
     const refresh = window.setInterval(() => router.refresh(), 60_000)
-    return () => { window.clearInterval(timer); window.clearInterval(refresh); provider.current?.dispose(); provider.current = null }
+    document.addEventListener('visibilitychange', updateTime)
+    return () => {
+      document.removeEventListener('visibilitychange', updateTime)
+      window.clearInterval(timer)
+      window.clearInterval(refresh)
+      provider.current?.dispose()
+      provider.current = null
+    }
   }, [router])
 
   useEffect(() => {
@@ -99,6 +113,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     spotifyRequest.current++
     disconnectSpotify()
     setSpotifyQueue(null)
+    setFollowingSchedule(false)
     setAccount(account => ({ ...account, connected: false, browserAuthorized: false }))
   }, [disconnectSpotify])
 
@@ -140,7 +155,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     connectSpotify(level.muted ? 0 : level.volume)
   }, [connectSpotify])
 
-  async function playSpotifyHere(selection: RecentTrack[], options?: { positionMs: number; album?: { uri: string; index: number }; expectedTitle?: string }) {
+  async function startSpotifyPlayback(selection: RecentTrack[], options?: { startsAt: number; endsAt: number; album?: { uri: string; index: number }; expectedTitle?: string; automatic?: boolean }) {
     const deviceId = spotify.deviceId
     if (!deviceId || (!selection.length && !options?.album)) throw new Error('Enable the browser player and choose a selection first.')
     const request = ++spotifyRequest.current
@@ -149,24 +164,30 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     setError('')
     stopLocal()
     setSpotifyQueue(selection)
-    let response: Response
+    let response: Response | undefined
     try {
-      await spotify.activate()
-      if (request !== spotifyRequest.current) return
-      response = await fetch('/api/spotify/play-recent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deviceId, positionMs: options?.positionMs,
-          ...(options?.album ? { album: options.album } : { uris: selection.map(item => item.uri) }),
-        }),
-      })
+      if (!options?.automatic) await spotify.activate()
+      const send = () => {
+        const time = Date.now()
+        if (request !== spotifyRequest.current || (options && time >= options.endsAt)) return
+        return fetch('/api/spotify/play-recent', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            deviceId, positionMs: options ? Math.max(0, time - options.startsAt) : undefined,
+            ...(options?.album ? { album: options.album } : { uris: selection.map(item => item.uri) }),
+          }),
+        })
+      }
+      const sent = pendingSpotifyPost.current.then(send, send)
+      pendingSpotifyPost.current = sent
+      response = await sent
     } catch (error) {
       if (request !== spotifyRequest.current) return
       setSpotifyQueue(previousQueue)
       throw error
     }
-    if (request !== spotifyRequest.current) return
+    if (!response || request !== spotifyRequest.current) return
     if (!response.ok) {
       if (response.status === 401) markSpotifyDisconnected()
       else setSpotifyQueue(previousQueue)
@@ -188,39 +209,72 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     }
   }
 
-  function joinScheduledListening() {
+  function playSpotifyHere(selection: RecentTrack[]) {
+    setFollowingSchedule(false)
+    return startSpotifyPlayback(selection)
+  }
+
+  async function playScheduledSlot(automatic: boolean) {
     const time = Date.now()
     const slot = resolveQueuedRadio(entries, fallback, time)
     const source = slot && scheduledSpotifySource(slot.current)
-    if (!slot || !source) return Promise.reject(new Error('This slot is unavailable on Spotify.'))
-
-    const positionMs = time - slot.current.start
-    if (source.album) return playSpotifyHere([], { positionMs, album: source.album, expectedTitle: slot.current.track.title })
-
-    const selection: RecentTrack[] = []
-    for (const entry of [slot.current, ...slot.next]) {
-      const item = scheduledSpotifySource(entry)
-      if (!item?.uri || selection.some(track => track.uri === item.uri)) break
-      selection.push({ ...item, title: entry.track.title, artist: entry.track.artist, art: entry.track.art })
+    const slotKey = broadcastKey(slot?.current)
+    if (automatic && streamSlot.current === slotKey) return
+    if (slot && !slot.current.track.audioUrl && source && account.browserAuthorized && !spotify.deviceId) {
+      if (!automatic || spotify.status === 'idle') enableSpotifyBrowser()
+      return
     }
-    return playSpotifyHere(selection, { positionMs })
+    streamSlot.current = slotKey
+
+    if (!slot || slot.current.track.audioUrl || !source || !account.browserAuthorized) {
+      leaveSpotify()
+      stopLocal()
+      if (slot?.current.track.audioUrl) {
+        startAudio(slot.current.track, slot.position, slotKey)
+        setPlayback({ ...livePlayback(), started: time })
+      }
+      return
+    }
+
+    const { start: startsAt, end: endsAt, track: scheduledTrack } = slot.current
+    const options = { startsAt, endsAt, automatic }
+    if (source.album) {
+      await startSpotifyPlayback([], { ...options, album: source.album, expectedTitle: scheduledTrack.title })
+    } else {
+      await startSpotifyPlayback([{ ...source, title: scheduledTrack.title, artist: scheduledTrack.artist, art: scheduledTrack.art }], options)
+    }
+  }
+
+  async function joinScheduledListening() {
+    setError('')
+    setFollowingSchedule(true)
+    streamSlot.current = undefined
+    if (usePlayer.getState().playback.mode !== 'RADIO') {
+      stopLocal()
+      setPlayback(livePlayback())
+    }
+    await playScheduledSlot(false)
   }
 
   const returnLive = () => {
-    leaveSpotify()
-    const time = Date.now()
-    const live = resolveQueuedRadio(entries, fallback, time)
-    setNow(time)
-    setError('')
-    const playable = live?.current.track.audioUrl ? live : null
-    if (playable) startAudio(playable.current.track, playable.position, broadcastKey(playable.current))
-    else stopLocal()
-    setPlayback({ ...livePlayback(), started: playable ? time : null })
+    void joinScheduledListening().catch(error => setError(error instanceof Error ? error.message : 'Could not join the stream.'))
   }
+
+  const scheduleKey = broadcastKey(radio?.current)
+  const syncSchedule = useEffectEvent(() => {
+    if (!followingSchedule) return
+    void playScheduledSlot(true).catch(error => setError(error instanceof Error ? error.message : 'Could not follow the schedule.'))
+  })
+  useEffect(() => {
+    if (!followingSchedule) return
+    const timer = window.setTimeout(syncSchedule, 0)
+    return () => window.clearTimeout(timer)
+  }, [account.browserAuthorized, followingSchedule, scheduleKey, spotify.deviceId, spotify.status])
 
   const playSelection = (tracks: Track[], mode: PlaybackMode, context: string, at = 0) => {
     const queue = tracks.filter(item => item.audioUrl)
     if (!queue.length) return
+    setFollowingSchedule(false)
     leaveSpotify()
     const time = Date.now()
     const nextPosition = Math.min(Math.max(0, at), queue[0].duration - 0.1)
@@ -262,13 +316,9 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   }
 
   useEffect(() => {
-    if (playback.started === null) return
+    if (playback.started === null || isLive) return
     if (!track) {
       stopLocal()
-      return
-    }
-    if (isLive) {
-      if (sourceKey.current !== key) startAudio(track, position, key)
       return
     }
     if (position < track.duration) return
@@ -280,7 +330,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     }
     startAudio(next, 0, `${index}:${next.id}`)
     setPlayback({ ...playback, index, position: 0, started: now })
-  }, [isLive, key, now, playback, position, setPlayback, startAudio, stopLocal, track])
+  }, [isLive, now, playback, position, setPlayback, startAudio, stopLocal, track])
 
   const { deviceId: browserDeviceId, setVolume: setSpotifyVolume } = spotify
   useEffect(() => {
@@ -291,22 +341,37 @@ export function Station({ content, entries, fallback, initialTime, children }: {
 
   const spotifyPlaying = Boolean(spotify.state && !spotify.state.paused)
   useEffect(() => {
-    if (spotifyPlaying && usePlayer.getState().playback.started !== null) stopLocal()
-  }, [spotifyPlaying, stopLocal])
+    if (!followingSchedule && spotifyPlaying && usePlayer.getState().playback.started !== null) stopLocal()
+  }, [followingSchedule, spotifyPlaying, stopLocal])
 
-  const queue = isLive ? radio?.next.map(item => item.track).filter(item => item.audioUrl) ?? [] : playback.queue.slice(playback.index + 1)
-  const spotifyMode = spotifyQueue !== null || spotify.state !== null
+  const scheduledSource = radio && scheduledSpotifySource(radio.current)
+  const streamingSpotify = followingSchedule && !track && Boolean(scheduledSource && account.browserAuthorized)
+  const liveTrack = streamingSpotify ? radio?.current.track : track
+  const queue = isLive ? radio?.next.filter(item => item.track.audioUrl || (account.browserAuthorized && scheduledSpotifySource(item))).map(item => item.track) ?? [] : playback.queue.slice(playback.index + 1)
+  const spotifyMode = followingSchedule ? streamingSpotify : spotifyQueue !== null || spotify.state !== null
   const spotifyTrack = spotifyMode ? spotify.state : null
-  const active = spotifyMode ? Boolean(spotifyTrack && !spotifyTrack.paused) : playing
-  const live = !spotifyMode && isLive
+  const streamMatched = scheduledSource?.uri
+    ? spotifyTrack?.url === scheduledSource.url
+    : spotifyTrack?.title.toLowerCase() === liveTrack?.title.toLowerCase()
+  const active = spotifyMode ? Boolean(spotifyTrack && !spotifyTrack.paused && (!followingSchedule || streamMatched)) : playing
+  const live = followingSchedule || (!spotifyMode && isLive)
   const duration = spotifyMode ? spotifyTrack?.duration ?? 0 : track?.duration ?? 0
   const shownPosition = spotifyMode
     ? spotifyTrack ? Math.min(duration, spotifyTrack.position + (active ? Math.max(0, now - spotifyTrack.at) / 1000 : 0)) : 0
     : position
-  const art = spotifyMode ? spotifyTrack?.art : track?.art
-  const title = spotifyMode ? spotifyTrack?.title ?? 'Spotify' : track?.title ?? stationName
-  const artist = spotifyMode ? spotifyTrack?.artist ?? 'Browser playback' : track?.artist ?? 'No live broadcast'
-  const album = spotifyMode ? spotifyTrack?.album : track?.album
+  const art = live ? liveTrack?.art : spotifyMode ? spotifyTrack?.art : track?.art
+  const title = live ? liveTrack?.title ?? stationName : spotifyMode ? spotifyTrack?.title ?? 'Spotify' : track?.title ?? stationName
+  const artist = live ? liveTrack?.artist ?? 'No live broadcast' : spotifyMode ? spotifyTrack?.artist ?? 'Browser playback' : track?.artist
+  const album = live ? liveTrack?.album : spotifyMode ? spotifyTrack?.album : track?.album
+  const offerRecent = pathname === '/recent' && recentSelection.length > 0 && spotifyQueue !== recentSelection
+
+  async function playRecentSelection() {
+    if (!spotify.deviceId) return enableSpotifyBrowser()
+    setStartingRecent(true)
+    try { await playSpotifyHere(recentSelection) }
+    catch (error) { setError(error instanceof Error ? error.message : 'Could not play recent tracks in this tab.') }
+    finally { setStartingRecent(false) }
+  }
   const controlSpotify = (command: () => Promise<void>) => {
     setError('')
     void command().catch(() => { setError('Spotify could not complete that playback command.') })
@@ -319,8 +384,8 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     })
   }
   const value: StationValue = {
-    content, now, radio, playing: active, mode: spotifyMode ? 'SPOTIFY' : playback.mode, current: spotifyMode ? undefined : track,
-    returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinScheduledListening, toggleSpotify: toggleCurrent,
+    content, now, radio, playing: active, mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, followingSchedule, current: live ? liveTrack : spotifyMode ? undefined : track,
+    returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, joinScheduledListening, setRecentSelection,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -350,10 +415,13 @@ export function Station({ content, entries, fallback, initialTime, children }: {
           </div>
         </div>
         <div className="player-core">
+          {offerRecent && <button className="player-context" type="button" onClick={playRecentSelection} disabled={startingRecent || spotify.status === 'connecting'}>
+            {spotify.status === 'connecting' ? 'Preparing Spotify…' : spotify.deviceId ? 'Play recent tracks' : 'Enable the ADHD.FM player'}
+          </button>}
           {live ? (
-            track && !playing
+            track && !active && !followingSchedule && pathname !== '/'
               ? <button className="player-tune" type="button" onClick={returnLive}><Radio size={16} />Tune in</button>
-              : <span className="player-live-status" role="status"><span className={`signal-dot ${track ? '' : 'offline'}`} />{track ? 'Listening live' : 'Off air'}</span>
+              : <span className="player-live-status" role="status"><span className={`signal-dot ${active ? '' : 'offline'}`} />{active ? 'Listening live' : liveTrack && !error ? (followingSchedule ? 'Joining stream…' : 'Ready to listen') : 'Off air'}</span>
           ) : <>
             <div className="player-controls">
               <button className="icon-button transport" type="button" onClick={() => spotifyMode ? controlSpotify(spotify.previous) : jump(playback.index - 1)} disabled={spotifyMode ? !spotifyTrack?.canSkipPrevious : playback.index === 0} aria-label="Previous track"><SkipBack size={16} fill="currentColor" /></button>
@@ -368,7 +436,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
           </>}
         </div>
         <div className="player-tools">
-          {!live && <button type="button" className="player-context" onClick={returnLive}><Radio size={14} />Back to live</button>}
+          {!live && pathname !== '/' && <button type="button" className="player-context" onClick={returnLive}><Radio size={14} />Back to radio</button>}
           <button className="icon-button player-queue" type="button" onClick={() => setDialog('queue')} aria-label={live ? 'Broadcast schedule' : 'Play queue'}><ListMusic size={19} /></button>
           <button className="icon-button" type="button" onClick={toggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? <VolumeX size={18} /> : <Volume2 size={18} />}</button>
           <input type="range" aria-label="Volume" value={muted ? 0 : volume} min={0} max={1} step={0.01} onChange={event => setVolume(Number(event.target.value))} />
@@ -396,8 +464,8 @@ export function Station({ content, entries, fallback, initialTime, children }: {
           ) : !account.configured && <p className="muted">Account linking is unavailable in this configuration.</p>}
         </> : <>
           <h2 id="modal-heading">{live ? 'Broadcast schedule' : 'Play queue'}</h2>
-          <p className="mono">{spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : isLive ? (track ? 'RADIO · LIVE' : 'RADIO · OFF AIR') : `${playback.mode} · ${playback.context}`}</p>
-          {spotifyMode ? (spotifyQueue?.length ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><span><strong>{item.title}</strong><br />{item.artist}</span><a href={item.url} aria-label={`Details for ${item.title} on Spotify`}>Spotify</a></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
+          <p className="mono">{live ? (liveTrack ? 'RADIO · LIVE' : 'RADIO · OFF AIR') : spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : `${playback.mode} · ${playback.context}`}</p>
+          {spotifyMode && !live ? (spotifyQueue?.length ? <ol className="queue-list">{spotifyQueue.map(item => <li key={item.uri}><span><strong>{item.title}</strong><br />{item.artist}</span><a href={item.url} aria-label={`Details for ${item.title} on Spotify`}>Spotify</a></li>)}</ol> : <p>The queue is managed by Spotify.</p>) : <>
             {!queue.length && <p>{live ? 'No upcoming broadcasts.' : 'No more tracks in this queue.'}</p>}
             <ol className="queue-list">{queue.map((item, i) => <li key={`${item.id}:${i}`}><span><strong>{item.title}</strong><br />{item.artist}</span><time>{formatDuration(item.duration)}</time></li>)}</ol>
           </>}

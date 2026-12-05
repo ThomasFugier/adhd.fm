@@ -1,8 +1,8 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { ArrowLeft, ArrowUpRight, CalendarDays, Headphones, Pause, Play, Radio, Search, X } from 'lucide-react'
-import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { ArrowLeft, ArrowUpRight, CalendarDays, Headphones, Play, Radio, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
 import { spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
@@ -14,23 +14,6 @@ import { TowerMark } from './tower-mark'
 
 const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'Europe/Paris' })
 const timeOf = (time: number) => broadcastTime.format(time)
-const autoJoinKey = 'adhd-fm:auto-join'
-
-function readAutoJoin() {
-  try { return window.localStorage.getItem(autoJoinKey) === '1' } catch { return false }
-}
-
-function subscribeToAutoJoin(update: () => void) {
-  window.addEventListener('storage', update)
-  return () => window.removeEventListener('storage', update)
-}
-
-function rememberAutoJoin(enabled: boolean) {
-  try {
-    window.localStorage.setItem(autoJoinKey, enabled ? '1' : '0')
-    window.dispatchEvent(new Event('storage'))
-  } catch { /* Playback is still available when browser storage is blocked. */ }
-}
 
 export function PublicPage({ section, articles = [], article, oauthResult }: { section: 'radio' | 'press' | 'magazine'; articles?: Article[]; article?: Article; oauthResult?: string }) {
   if (section === 'radio') return <RadioPage />
@@ -39,12 +22,10 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radio, playing, mode, returnLive, content, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinScheduledListening } = useStation()
+  const { radio, playing, followingSchedule, content, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinScheduledListening } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
   const [joining, setJoining] = useState(false)
   const [joinError, setJoinError] = useState('')
-  const autoJoin = useSyncExternalStore(subscribeToAutoJoin, readAutoJoin, () => false)
-  const attemptedJoin = useRef(false)
   const schedule = useRef<HTMLDialogElement>(null)
   const live = Boolean(radio?.current.track.audioUrl)
   const scheduled = !live && Boolean(spotifyAccount.recentEnabled && radio && scheduledSpotifySource(radio.current))
@@ -56,14 +37,13 @@ function RadioPage() {
     }
     return identity(`hors-onde-direct/${showId}`)
   }, [showId])
-  const listeningLive = playing && mode === 'RADIO'
+  const listeningLive = followingSchedule && playing
   const hasSource = (entry: NonNullable<typeof radio>['current']) => entry.track.audioUrl || (spotifyAccount.recentEnabled && scheduledSpotifySource(entry))
   const next = radio?.next.filter(hasSource) ?? []
   const entries = tab === 'last' ? radio?.last.filter(hasSource) ?? [] : next
   const shows = (current ? [current, ...next] : next).filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id)
 
   async function join() {
-    attemptedJoin.current = true
     setJoinError('')
     setJoining(true)
     try { await joinScheduledListening() }
@@ -71,15 +51,9 @@ function RadioPage() {
     finally { setJoining(false) }
   }
 
-  const autoJoinSchedule = useEffectEvent(join)
   useEffect(() => {
     if (scheduled && spotifyAccount.browserAuthorized) enableSpotifyBrowser()
   }, [enableSpotifyBrowser, scheduled, spotifyAccount.browserAuthorized])
-  useEffect(() => {
-    if (scheduled && spotifyAccount.browserAuthorized && autoJoin && !attemptedJoin.current && !playing && mode === 'RADIO' && spotifyBrowser.deviceId) {
-      void autoJoinSchedule()
-    }
-  }, [autoJoin, mode, playing, scheduled, spotifyAccount.browserAuthorized, spotifyBrowser.deviceId])
 
   return <div className="radio-page page-wrap">
     <div className="radio-heading">
@@ -103,24 +77,16 @@ function RadioPage() {
           <div className="stage-controls">
             {current && <div className="stage-progress"><progress value={radio?.position ?? 0} max={current.track.duration} aria-label={live ? 'On-air track progress' : 'Scheduled track position'} /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current.track.duration)}</time></div></div>}
             <div className="stage-actions">
-              {live && (listeningLive
-                ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
-                : <button type="button" className="solid-button listen-button" onClick={returnLive}><Radio size={17} />Listen live</button>)}
-              {scheduled && (!spotifyAccount.browserAuthorized
+              {current && (scheduled && !spotifyAccount.browserAuthorized
                 ? <form action="/api/spotify/connect" method="get">
                     <input type="hidden" name="mode" value="recent" />
                     <input type="hidden" name="returnTo" value="/" />
                     <button className="solid-button listen-button" type="submit">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
                   </form>
-                : <>
-                  <button className="solid-button listen-button" type="button" disabled={joining || spotifyBrowser.status === 'connecting'} onClick={() => {
-                    if (!spotifyBrowser.deviceId) return enableSpotifyBrowser()
-                    rememberAutoJoin(true)
-                    void join()
-                  }}><Headphones size={17} />{joining ? 'Joining…' : spotifyBrowser.status === 'connecting' ? 'Preparing player…' : !spotifyBrowser.deviceId ? 'Enable player' : mode === 'SPOTIFY' && playing ? 'Rejoin schedule' : autoJoin ? 'Join listening' : 'Join & remember'}</button>
-                  {autoJoin && <button className="recent-radio-link auto-join" type="button" onClick={() => rememberAutoJoin(false)}>Turn off auto-join</button>}
-                </>)}
-              {spotifyAccount.recentEnabled && <Link href="/recent" className={current ? 'recent-radio-link' : 'solid-button listen-button'}>{!current && <Headphones size={17} />} Play your Spotify music</Link>}
+                : listeningLive ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
+                  : <button className="solid-button listen-button" type="button" disabled={joining || (scheduled && spotifyBrowser.status === 'connecting')} onClick={join}>
+                      <Radio size={17} />Listen to radio
+                    </button>)}
             </div>
             {scheduled && (joinError || spotifyBrowser.error) && <p className="schedule-listening-error" role="status">{joinError || spotifyBrowser.error}</p>}
           </div>
@@ -252,17 +218,15 @@ function ArticleBlock({ block, context, articlePath }: { block: Block; context: 
 }
 
 function ArticleSpotifyTrack({ id, title, artist, articlePath }: { id: string; title: string; artist: string; articlePath: string }) {
-  const { spotifyAccount, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere, toggleSpotify } = useStation()
+  const { mode, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere } = useStation()
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState('')
   const url = `https://open.spotify.com/track/${id}`
-  const selected = spotifyBrowser.state?.url === url
-  const playing = selected && !spotifyBrowser.state?.paused
+  const playing = mode === 'SPOTIFY' && spotifyBrowser.state?.url === url && !spotifyBrowser.state.paused
   const ready = Boolean(spotifyBrowser.deviceId)
 
   async function play() {
     setError('')
-    if (selected) return toggleSpotify()
     if (!ready) return enableSpotifyBrowser()
     setStarting(true)
     try {
@@ -287,10 +251,11 @@ function ArticleSpotifyTrack({ id, title, artist, articlePath }: { id: string; t
           <input type="hidden" name="returnTo" value={articlePath} />
           <button type="submit" className="outline-button">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
         </form>
+      : playing ? <span className="section-label">Playing in ADHD.FM</span>
       : <button type="button" className="outline-button article-spotify-play" disabled={starting || spotifyBrowser.status === 'connecting'} onClick={play}
-          aria-label={starting ? `Starting ${title}` : spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player' : !ready ? 'Enable the ADHD.FM player' : `${playing ? 'Pause' : 'Play'} ${title}`}>
-          {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-          {starting || spotifyBrowser.status === 'connecting' ? 'Starting…' : !ready ? 'Enable player' : playing ? 'Pause' : 'Play here'}
+          aria-label={starting ? `Starting ${title}` : spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player' : !ready ? 'Enable the ADHD.FM player' : `Play ${title}`}>
+          <Play size={16} fill="currentColor" />
+          {starting || spotifyBrowser.status === 'connecting' ? 'Starting…' : !ready ? 'Enable player' : 'Play track'}
         </button>}
     {(error || spotifyBrowser.error) && <p className="article-spotify-message" role="status">{error || spotifyBrowser.error}</p>}
   </section>

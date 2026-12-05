@@ -66,6 +66,23 @@ afterEach(() => {
 })
 
 describe('Mode récent privé', () => {
+  it('recovers a missing device by transferring only to the same browser player and retrying', async () => {
+    const session = await connect()
+    transport.mockClear()
+    transport
+      .mockResolvedValueOnce(Response.json({ error: { message: 'Player command failed: No active device found' } }, { status: 404 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(Response.json({ device: { id: 'browser-device', is_active: true } }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    expect(await (await play(session)).json()).toEqual({ ok: true })
+    expect(transport).toHaveBeenNthCalledWith(2, 'https://api.spotify.com/v1/me/player', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ device_ids: ['browser-device'], play: false }),
+    }))
+    expect(transport).toHaveBeenNthCalledWith(4, 'https://api.spotify.com/v1/me/player/play?device_id=browser-device', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ uris: [uri] }),
+    }))
+  })
+
   it('returns to the requested radio or article page and rejects an external destination', async () => {
     await connect(recentScopes, 3600, origin, true, '/magazine/acdc-two-riffs')
     await connect(recentScopes, 3600, origin, true, '/')

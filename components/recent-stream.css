@@ -7,7 +7,7 @@
 .recent-actions, .recent-list-heading { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap }
 .recent-actions form { display: contents }
 .recent-grid .recent-status { color: var(--muted); font-size: .9rem }
-.recent-playback, .recent-list-heading { margin-top: 20px }
+.recent-list-heading { margin-top: 20px }
 .recent-list-heading { justify-content: space-between; align-items: center }
 .recent-list-heading .outline-button { min-height: 38px; padding: 5px 12px; font-size: .86rem }
 .recent-tracks { padding: 0; list-style: none; margin-block: 12px; border-top: 1px solid var(--line) }

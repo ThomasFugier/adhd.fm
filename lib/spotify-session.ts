@@ -40,7 +40,7 @@ export function hasSpotifyBrowserScopes(scopes: readonly string[] = []) {
 }
 
 export class SpotifyRequestError extends Error {
-  constructor(readonly status: number, readonly retryAfter: string | null) {
+  constructor(readonly status: number, readonly retryAfter: string | null, readonly missingDevice = false) {
     super(`Spotify: HTTP ${status}`)
   }
 }
@@ -147,12 +147,17 @@ export function clearSpotify(config: Config, recent = false) {
 }
 
 async function spotifyPlayer(session: Session, path: string, init?: RequestInit) {
-  const response = await fetch(`https://api.spotify.com/v1/me/player/${path}`, {
+  const response = await fetch(`https://api.spotify.com/v1/me/player${path ? `/${path}` : ''}`, {
     ...init,
     headers: { Authorization: `Bearer ${session.access}`, ...init?.headers },
     cache: 'no-store',
     signal: AbortSignal.timeout(8000),
   })
+  if (response.status === 404 && path.startsWith('play?')) {
+    const body = await response.json().catch(() => null) as { error?: { message?: string; reason?: string } } | null
+    const missingDevice = /no.active.device|device.not.found/i.test(`${body?.error?.reason ?? ''} ${body?.error?.message ?? ''}`)
+    throw new SpotifyRequestError(response.status, null, missingDevice)
+  }
   assertSpotifyResponse(response)
   return response
 }
@@ -188,10 +193,29 @@ export async function spotifyPlaySelection(
   selection: ({ uris: string[] } | { context_uri: string; offset: { position: number } }) & { position_ms?: number },
 ) {
   const params = new URLSearchParams({ device_id: deviceId })
-  await spotifyPlayer(session, `play?${params}`, {
+  const requestedAt = Date.now()
+  const play = (position = selection.position_ms) => spotifyPlayer(session, `play?${params}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(selection),
+    body: JSON.stringify({ ...selection, position_ms: position }),
   })
+  try { await play() }
+  catch (error) {
+    if (!(error instanceof SpotifyRequestError) || !error.missingDevice) throw error
+    await spotifyPlayer(session, '', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ device_ids: [deviceId], play: false }),
+    })
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const state = await spotifyPlayer(session, '')
+      if (state.status === 200) {
+        const { device } = await state.json().catch(() => ({})) as { device?: { id?: string; is_active?: boolean } }
+        if (device?.id === deviceId && device.is_active) break
+      }
+      if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 200))
+    }
+    await play(selection.position_ms === undefined ? undefined : selection.position_ms + Date.now() - requestedAt)
+  }
 }
 

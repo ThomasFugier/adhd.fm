@@ -11,7 +11,7 @@ npm ci
 npm run dev -- --hostname 127.0.0.1
 ```
 
-Ouvrez [ADHD.FM](http://127.0.0.1:3000) pour consulter la grille, la presse et le magazine. **Listen live** lance le direct lorsqu’une source audio est disponible. Sur mobile, le chevron du mini-lecteur ouvre ses commandes et sa pochette en plein écran.
+Ouvrez [ADHD.FM](http://127.0.0.1:3000) pour consulter la grille, la presse et le magazine. **Listen to radio** rejoint la grille dans le lecteur du bas. Sur mobile, le chevron ouvre ses commandes et sa pochette en plein écran.
 
 Le serveur initialise `.radio-data/radio.sqlite` à la première lecture. Réglez `RADIO_DB_PATH` pour séparer des environnements ou placer la base sur un volume persistant.
 
@@ -36,13 +36,13 @@ Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export d
 
 Le lecteur recharge la file chaque minute et rejoint le passage à son temps courant. Sans source audio disponible, le direct reste silencieux. Pour activer le relais [Highway to Hell](https://www.acdc.com/music/highway-to-hell/) d’AC/DC entre deux passages, placez dix copies MP3 autorisées en ordre d’album sous `public/audio/highway-to-hell/`, nommées `01.mp3` à `10.mp3`, puis réglez `RADIO_FALLBACK_AUDIO_BASE=/audio/highway-to-hell` et redémarrez. Une base HTTPS de votre hébergement audio convient aussi.
 
-Pour l’écoute Spotify individuelle, indiquez un `spotifyUri` au format `spotify:track:…` dans le catalogue Studio ou dans le passage JSON. **Join & remember** démarre le morceau à la position de la grille dans le lecteur de l’onglet. Quand la grille utilise le relais AC/DC, Spotify prend le titre correspondant dans l’album. Le choix reste enregistré dans le navigateur. Les visites suivantes tentent la reprise à l’ouverture de la page Radio, selon les permissions du navigateur. **Turn off auto-join** retire ce choix. Une fois la lecture lancée, le lecteur garde ses commandes et avance dans sa sélection au rythme des morceaux.
+Pour l’écoute Spotify individuelle, indiquez un `spotifyUri` au format `spotify:track:…` dans le catalogue Studio ou dans le passage JSON. **Listen to radio** rejoint le morceau à la position de la grille, puis suit les horaires des passages suivants. Quand la grille utilise le relais AC/DC, Spotify prend le titre correspondant dans l’album. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend à la position courante de la grille.
 
 ## Flux récent
 
 Depuis la Radio, ouvrez **Recent stream** pour vérifier l’état de la connexion Spotify. La sélection est disponible avec un compte connecté et les permissions de lecture requises.
 
-Pour activer l’intégration, configurez l’application Spotify et définissez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Dans **Recent stream**, cliquez sur **Link your Spotify account** pour connecter un compte Premium ou **Reconnect for playback** pour compléter ses permissions. Une fois la sélection chargée, cliquez sur **Play in the ADHD.FM player**. Le lecteur global reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours. [Documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé)
+Pour activer l’intégration, configurez l’application Spotify et définissez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Dans **Recent stream**, cliquez sur **Link your Spotify account** pour connecter un compte Premium ou **Reconnect for playback** pour compléter ses permissions. Une fois la sélection chargée, cliquez sur **Play recent tracks** dans le lecteur du bas. Le lecteur reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours. [Documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé)
 
 ## Vérifier
 
