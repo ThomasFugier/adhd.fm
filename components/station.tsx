@@ -51,6 +51,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const router = useRouter()
   const [now, setNow] = useState(initialTime)
   const [error, setError] = useState('')
+  const [recordingPlaying, setRecordingPlaying] = useState(false)
   const [dialog, setDialog] = useState<'spotify' | 'queue' | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [account, setAccount] = useState<SpotifyAccount>({ checked: false, configured: false, connected: false, recentEnabled: false, browserAuthorized: false })
@@ -66,7 +67,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const isLive = playback.mode === 'RADIO'
   const candidate = isLive ? radio?.current.track : playback.queue[playback.index]
   const track = candidate?.audioUrl ? candidate : undefined
-  const playing = playback.started !== null && Boolean(track) && Boolean(provider.current?.isPlaying)
+  const playing = playback.started !== null && Boolean(track) && recordingPlaying
   const position = !track ? 0 : isLive ? radio?.position ?? 0 : Math.min(track.duration, playback.position + (playback.started === null ? 0 : Math.max(0, now - playback.started) / 1000))
   const key = isLive ? broadcastKey(radio?.current) : `${playback.index}:${track?.id}`
 
@@ -121,7 +122,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   }, [dialog])
 
   const startAudio = useCallback((item: Track, at: number, nextKey: string) => {
-    const audio = provider.current ??= new RecordedPlaybackProvider()
+    const audio = provider.current ??= new RecordedPlaybackProvider(setRecordingPlaying)
     const { volume, muted } = usePlayer.getState()
     audio.setVolume(muted ? 0 : volume)
     sourceKey.current = nextKey

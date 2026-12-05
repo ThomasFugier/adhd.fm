@@ -32,7 +32,13 @@ export class WebRadioPlaybackProvider implements PlaybackProvider {
 export class RecordedPlaybackProvider implements PlaybackProvider {
   private audio = new Audio()
 
-  get isPlaying() { return !this.audio.paused && !this.audio.ended && this.audio.readyState >= this.audio.HAVE_CURRENT_DATA && !this.audio.error }
+  constructor(onPlaying: (playing: boolean) => void) {
+    this.audio.addEventListener('playing', () => onPlaying(true))
+    for (const event of ['pause', 'ended', 'error', 'waiting', 'loadstart']) {
+      this.audio.addEventListener(event, () => onPlaying(false))
+    }
+  }
+
   get hasEnded() { return this.audio.ended || Boolean(this.audio.error) }
 
   async play(track: Track, position: number) {
