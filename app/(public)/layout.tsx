@@ -12,6 +12,6 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   const content = readContent()
   const { entries } = readRadioQueue(content)
   return <PageTransition>
-    <Station content={content} entries={entries} fallback={fallbackAlbum()} initialTime={initialTime} sharedRadioEnabled={process.env.SPOTIFY_SHARED_RADIO === 'true'}>{children}</Station>
+    <Station content={content} entries={entries} fallback={fallbackAlbum()} initialTime={initialTime}>{children}</Station>
   </PageTransition>
 }

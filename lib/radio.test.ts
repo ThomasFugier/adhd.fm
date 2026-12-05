@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MockPlaybackProvider, spotifyItem } from './playback'
+import { spotifyItem } from './playback'
 import { createRadioProvider } from './spotify-provider'
 
 describe('References for Spotify Embeds', () => {
@@ -15,7 +15,7 @@ describe('References for Spotify Embeds', () => {
   })
 
   it('keeps Spotify off the station without an explicitly approved transport', () => {
-    expect(createRadioProvider()).toBeInstanceOf(MockPlaybackProvider)
-    expect(createRadioProvider(true)).toBeInstanceOf(MockPlaybackProvider)
+    expect(createRadioProvider()).toBeNull()
+    expect(createRadioProvider(true)).toBeNull()
   })
 })

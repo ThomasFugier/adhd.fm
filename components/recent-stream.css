@@ -1,10 +1,9 @@
 .recent-back { font: .81rem/1.5 var(--mono); white-space: nowrap }
-.recent-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: var(--gutter); padding-top: 24px }
-.recent-grid section { min-width: 0 }
+.recent-grid { max-width: 760px; padding-top: 24px }
 .recent-grid h2 { font-size: clamp(1.6rem, 3vw, 2.6rem); font-weight: 850; line-height: 1.05; letter-spacing: -.05em }
 .recent-grid p { margin: 12px 0 16px; max-width: 52ch }
 .recent-grid .recent-integration { margin: 0 0 7px; color: var(--muted) }
-.recent-demo { border-left: 1px solid var(--line); padding-left: var(--gutter) }
+.recent-grid .recent-connection { border-left: 2px solid currentColor; padding-left: 10px; margin-block: 16px; font: 700 .88rem/1.5 var(--mono) }
 .recent-actions, .recent-list-heading { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap }
 .recent-actions form { display: contents }
 .recent-grid .recent-status { color: var(--muted); font-size: .9rem }
@@ -25,7 +24,5 @@
 .recent-provider img { width: 14px; height: 14px; flex-basis: 14px }
 .recent-disconnect { min-height: 46px; border: 0; background: transparent; padding: 8px; text-decoration: underline; text-underline-offset: .25em }
 @media (max-width: 740px) {
-  .recent-grid { grid-template-columns: minmax(0, 1fr) }
-  .recent-demo { border-left: 0; border-top: 1px solid var(--line); padding: 22px 0 0 }
   .recent-back { white-space: normal }
 }

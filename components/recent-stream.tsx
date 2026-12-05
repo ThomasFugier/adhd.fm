@@ -2,13 +2,11 @@
 
 import { MotionLink as Link } from './page-transition'
 import { useEffect, useRef, useState } from 'react'
-import { demoContent, type Track } from '../lib/content'
 import { shuffleRecent, updateRecentSelection, type RecentTrack } from '../lib/recent-selection'
 import { Artwork, useStation } from './station'
 import './recent-stream.css'
 
 const pollInterval = 120_000
-const demoIds = new Set(demoContent.tracks.map(track => track.id))
 type Device = { id: string | null; name: string; is_active: boolean; is_restricted: boolean }
 type Transfer = { busy: boolean; message: string }
 
@@ -26,10 +24,15 @@ function nextPoll(response: Response) {
 }
 
 export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: boolean; oauthResult?: string }) {
-  const { content, current, playSelection, stop, spotifyBrowser, spotifyAccount, enableSpotifyBrowser, playSpotifyHere } = useStation()
-  const [demo, setDemo] = useState<Track[]>([])
+  const { stop, spotifyBrowser, spotifyAccount, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere } = useStation()
   const [watchPreference, setWatch] = useState<boolean | null>(null)
-  const watch = spotifyEnabled && spotifyAccount.browserAuthorized && (watchPreference ?? true)
+  const recentAvailable = spotifyEnabled && spotifyAccount.recentEnabled
+  const watch = recentAvailable && spotifyAccount.browserAuthorized && (watchPreference ?? true)
+  const connectionStatus = !spotifyAccount.checked ? 'Checking Spotify connection…'
+    : !spotifyAccount.configured ? 'Spotify not configured'
+    : !spotifyAccount.connected ? 'Spotify not connected'
+    : recentAvailable && !spotifyAccount.browserAuthorized ? 'Spotify connected · playback permission needed'
+    : 'Spotify connected'
   const prepared = useRef(false)
   const [tracks, setTracks] = useState<RecentTrack[]>([])
   const [status, setStatus] = useState('')
@@ -45,7 +48,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
   }, [enableSpotifyBrowser, tracks.length, watch])
 
   useEffect(() => {
-    if (!watch || !spotifyEnabled) return
+    if (!watch) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     let retryAt = 0
@@ -62,6 +65,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
           delay = nextPoll(response)
           const message = await responseError(response, 'Spotify listening history is temporarily unavailable.')
           if (controller.signal.aborted) return
+          if (response.status === 401) markSpotifyDisconnected()
           if (response.status === 401 || response.status === 403) {
             setTracks([])
             setDevices([])
@@ -96,7 +100,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', onVisibilityChange)
     }
-  }, [watch, spotifyEnabled])
+  }, [markSpotifyDisconnected, watch])
 
   function toggleWatch() {
     setStatus(watch ? 'History updates stopped.' : 'Looking up your recent tracks…')
@@ -109,17 +113,12 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
     setWatch(!watch)
   }
 
-  function playDemo() {
-    const queue = shuffleRecent(content.tracks.filter(track => demoIds.has(track.id)), track => track.id, current?.id)
-    setDemo(queue)
-    playSelection(queue, 'PLAYLIST', 'Recent stream · Demo')
-  }
-
   async function loadDevices() {
     setDevicesBusy(true)
     setTransfer({ busy: false, message: '' })
     try {
       const response = await fetch('/api/spotify/devices', { cache: 'no-store' })
+      if (response.status === 401) markSpotifyDisconnected()
       if (!response.ok) throw new Error(await responseError(response, 'Spotify devices are unavailable.'))
       const { devices } = await response.json() as { devices: Device[] }
       const available = devices.filter(device => device.id && device.id !== spotifyBrowser.deviceId && !device.is_restricted)
@@ -143,8 +142,9 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ deviceId, uris: tracks.map(track => track.uri) }),
       })
+      if (response.status === 401) markSpotifyDisconnected()
       if (!response.ok) throw new Error(await responseError(response, 'Could not start Spotify playback.'))
-      setTransfer({ busy: false, message: target ? `Playback started on ${target}.` : 'Playback started in Spotify.' })
+      setTransfer({ busy: false, message: target ? `Playback requested on ${target}.` : 'Playback requested in Spotify.' })
     } catch (error) {
       setTransfer({ busy: false, message: error instanceof Error ? error.message : 'Could not start Spotify playback.' })
     }
@@ -169,24 +169,25 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
       <section className="recent-source">
         <p className="section-label recent-integration">Listen via Spotify Connect</p>
         <h2>Spotify account</h2>
-        <p>Sign in to the account you want to follow. Its recent tracks are shuffled into a selection in this browser.</p>
-        {spotifyEnabled ? <>
-          {oauthResult === 'connected' && !tracks.length && !status && <p role="status">Spotify linked. Loading your player…</p>}
+        <p>Connect a Spotify Premium account to shuffle and play its recent tracks.</p>
+        <p className="recent-connection" role="status">{connectionStatus}</p>
+        {recentAvailable ? <>
           {spotifyAccount.connected && !spotifyAccount.browserAuthorized && <p>Reconnect to grant permission to play Spotify in the ADHD.FM player.</p>}
-          {oauthResult === 'disconnected' && <p role="status">Account disconnected.</p>}
           {(oauthResult === 'refused' || oauthResult === 'error') && <p role="status">Connection interrupted. Try again with the account you want to follow.</p>}
           <div className="recent-actions">
             <form action="/api/spotify/connect" method="get">
               <input type="hidden" name="mode" value="recent" />
-              <button type="submit" className={spotifyAccount.browserAuthorized ? 'outline-button' : 'solid-button'} disabled={transfer.busy || devicesBusy}>{spotifyAccount.connected && !spotifyAccount.browserAuthorized ? 'Reconnect for playback' : 'Link your Spotify account'}</button>
+              <button type="submit" className={spotifyAccount.browserAuthorized ? 'outline-button' : 'solid-button'} disabled={transfer.busy || devicesBusy}>
+                {spotifyAccount.browserAuthorized ? 'Reconnect Spotify' : spotifyAccount.connected ? 'Reconnect for playback' : 'Link your Spotify account'}
+              </button>
             </form>
             {spotifyAccount.browserAuthorized && <button type="button" className="outline-button" onClick={toggleWatch} disabled={transfer.busy || devicesBusy}>{watch ? 'Stop watching' : 'Watch recent tracks'}</button>}
-            {(tracks.length > 0 || oauthResult === 'connected') && <form action="/api/spotify/disconnect?mode=recent" method="post">
+            {spotifyAccount.connected && <form action="/api/spotify/disconnect?mode=recent" method="post">
               <button type="submit" className="recent-disconnect" disabled={transfer.busy || devicesBusy}>Disconnect account</button>
             </form>}
           </div>
-          {status && <p className="recent-status" role="status">{status}</p>}
-          {tracks.length > 0 && <>
+          {status || watch ? <p className="recent-status" role="status">{status || 'Looking up your recent tracks…'}</p> : null}
+          {watch && tracks.length > 0 && <>
             <div className="recent-actions recent-playback">
               {spotifyBrowser.status === 'ready' && spotifyBrowser.deviceId
                 ? <button type="button" className="solid-button" onClick={launchInBrowser} disabled={transfer.busy || devicesBusy}>Play in the ADHD.FM player</button>
@@ -219,15 +220,7 @@ export function RecentStream({ spotifyEnabled, oauthResult }: { spotifyEnabled: 
               </a></li>)}
             </ol>
           </>}
-        </> : <p className="recent-status">Spotify history has not been configured for this deployment.</p>}
-      </section>
-      <section className="recent-demo">
-        <h2>Shuffle demo</h2>
-        <p>Try shuffling demo tracks in the ADHD.FM player.</p>
-        <button type="button" className="outline-button" onClick={playDemo} disabled={!content.tracks.some(track => demoIds.has(track.id))}>Play shuffled demo</button>
-        {demo.length > 0 && <ol className="recent-tracks" aria-label="Demo queue">
-          {demo.map(track => <li key={track.id}><span><strong>{track.title}</strong><br />{track.artist}</span></li>)}
-        </ol>}
+        </> : spotifyAccount.checked && spotifyAccount.configured && <p className="recent-status">Recent stream is unavailable on this URL.</p>}
       </section>
     </div>
   </section>

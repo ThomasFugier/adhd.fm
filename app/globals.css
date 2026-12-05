@@ -99,8 +99,6 @@ progress::-moz-progress-bar { background: var(--accent) }
 .stage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px }
 .listen-button { min-height: 46px; min-width: 170px; background: var(--paper); color: var(--ink) }
 .listen-button:hover:not(:disabled) { background: var(--accent) }
-.listen-demo-button { min-width: 0; background: transparent; color: var(--paper); border-color: var(--dark-line) }
-.listen-demo-button:hover:not(:disabled) { background: var(--dark-line) }
 .recent-radio-link { font-size: .85rem }
 .show-strip { border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px 30px; padding: 12px 0 }
 .show-label { color: var(--muted); white-space: nowrap }

@@ -23,7 +23,7 @@ export function PublicPage({ section, articles = [], article }: { section: 'radi
 function RadioPage() {
   const { radio, playing, mode, toggle, returnLive, content, now, spotifyAccount } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
-  const current = radio?.current
+  const current = radio?.current?.track.audioUrl ? radio.current : undefined
   const showId = current?.show.id
   const graphic = useMemo(() => {
     if (!showId || showId === 'fallback') {
@@ -31,18 +31,17 @@ function RadioPage() {
     }
     return identity(`hors-onde-direct/${showId}`)
   }, [showId])
-  const onAir = playing && mode === 'RADIO'
-  const demoLive = spotifyAccount.recentEnabled && !current?.track.audioUrl
-  const listenLabel = demoLive ? 'Listen to live demo' : 'Listen live'
-  const entries = tab === 'last' ? radio?.last : radio?.next
-  const shows = current ? [current, ...(radio?.next ?? [])].filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id) : []
+  const listeningLive = playing && mode === 'RADIO'
+  const next = radio?.next.filter(entry => entry.track.audioUrl) ?? []
+  const entries = tab === 'last' ? radio?.last.filter(entry => entry.track.audioUrl) ?? [] : next
+  const shows = (current ? [current, ...next] : next).filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id)
   return <div className="radio-page page-wrap">
     <div className="radio-heading">
       <div><p className="section-label"><span className="label-mark" /> INDEPENDENT RADIO</p><h1>Radio<span>.</span></h1></div>
       <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><a href="#antenna">Schedule <ArrowDown size={14} /></a></div>
     </div>
     <div className="radio-stage">
-      <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {current ? 'ON AIR' : 'OFF AIR'}</span>{radio?.next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {radio.next[0].track.title}</span>}<span className="mono demo-signal">{current?.track.audioUrl ? 'LIVE' : 'SIMULATED LIVE'}</span></div>
+      <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {current ? 'ON AIR' : 'OFF AIR'}</span>{next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {next[0].track.title}</span>}</div>
       <div className="stage-grid">
         <figure className="radio-art">
           <GraphicArtwork config={graphic} />
@@ -50,23 +49,22 @@ function RadioPage() {
         </figure>
         <div className="stage-info">
           <div className="stage-song">
-            <p className="section-label stage-label">NOW PLAYING</p>
-            <h2>{current?.track.title ?? 'Waiting to go live'}</h2>
+            <p className="section-label stage-label">{current ? 'NOW PLAYING' : 'LIVE RADIO'}</p>
+            <h2>{current?.track.title ?? 'No live broadcast'}</h2>
             <p className="stage-artist">{current?.track.artist ?? stationName}</p>
             {current && <p className="stage-album">{current.track.album}<span> · </span>{current.track.label ?? current.track.genre}</p>}
           </div>
           <div className="stage-controls">
-            <div className="stage-progress"><progress value={radio?.position ?? 0} max={current?.track.duration ?? 1} aria-label="On-air track progress" /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current?.track.duration ?? 0)}</time></div></div>
+            {current && <div className="stage-progress"><progress value={radio?.position ?? 0} max={current.track.duration} aria-label="On-air track progress" /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current.track.duration)}</time></div></div>}
             <div className="stage-actions">
-              {demoLive && <Link href="/recent" className="solid-button listen-button"><Headphones size={17} /> Play your Spotify music</Link>}
-              <button type="button" className={`solid-button listen-button${demoLive ? ' listen-demo-button' : ''}`} aria-label={onAir ? 'Pause live radio' : listenLabel} disabled={!current} onClick={mode === 'RADIO' ? toggle : returnLive}>{onAir ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{onAir ? 'Pause' : listenLabel}</button>
-              {!demoLive && <Link href="/recent" className="recent-radio-link">{spotifyAccount.recentEnabled ? 'Play your Spotify music' : 'Recent stream'}</Link>}
+              {current && <button type="button" className="solid-button listen-button" aria-label={listeningLive ? 'Pause live radio' : 'Listen live'} onClick={mode === 'RADIO' ? toggle : returnLive}>{listeningLive ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{listeningLive ? 'Pause' : 'Listen live'}</button>}
+              {spotifyAccount.recentEnabled && <Link href="/recent" className={current ? 'recent-radio-link' : 'solid-button listen-button'}>{!current && <Headphones size={17} />} Play your Spotify music</Link>}
             </div>
           </div>
         </div>
       </div>
       <div className="show-strip">
-        <div className="show-names"><span className="mono show-label">CURRENT SHOW</span><strong>{current?.show.title ?? 'Upcoming shows'}</strong>{current && <span className="show-host">with {current.show.host}</span>}</div>
+        <div className="show-names"><span className="mono show-label">{current ? 'CURRENT SHOW' : 'RADIO SCHEDULE'}</span><strong>{current?.show.title ?? 'Upcoming shows'}</strong>{current && <span className="show-host">with {current.show.host}</span>}</div>
         <p>{current?.show.description}</p>
         <TowerMark className="show-icon" />
       </div>
@@ -78,9 +76,9 @@ function RadioPage() {
         <button type="button" aria-pressed={tab === 'program'} onClick={() => setTab('program')}>Shows</button>
       </div>
       {tab === 'program' ? <div className="schedule">
-        {shows.length ? shows.map((item, index) => <div className="broadcast-row" key={item.start}><time>{index === 0 ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>)}
+        {shows.length ? shows.map(item => <div className="broadcast-row" key={item.start}><time>{item === current ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>)}
       </div> : <div className="schedule">
-        {entries?.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">No tracks in this time slot.</p>}
+        {entries.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">{tab === 'last' ? 'No recent broadcasts.' : 'No upcoming broadcasts.'}</p>}
       </div>}
     </section>
   </div>
@@ -143,6 +141,7 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   const spotify = spotifyItem(url)
   const tracks = (trackIds ?? []).flatMap(id => content.tracks.find(track => track.id === id) ?? [])
   const first = tracks[0]
+  const playable = tracks.filter(track => track.audioUrl)
   if (type === 'text') return <p>{text}</p>
   if (type === 'heading') return <h2>{title || text}</h2>
   if (type === 'quote') return <blockquote><p>{text}</p>{title && <cite>{title}</cite>}</blockquote>
@@ -152,17 +151,26 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   if (type === 'video' && url) return <figure className="body-photo"><video src={url} controls preload="none" aria-label={title ?? 'Video'}><track kind="captions" /></video>{title && <figcaption>{title}</figcaption>}</figure>
   if (type === 'link' && url) return <p><a href={url} target="_blank" rel="noreferrer">{title || text || url} <ArrowUpRight size={14} /></a></p>
   if (type === 'artist') return <aside className="analysis"><p className="section-label">ARTIST</p><h2>{title || first?.artist}</h2>{text && <p>{text}</p>}</aside>
-  if (type === 'embed' || (!first && spotify)) {
-    if (!spotify) return null
-    return <aside className="spotify-block">{embed ? <iframe title={title ?? 'Official Spotify player'} src={`https://open.spotify.com/embed/${spotify.kind}/${spotify.id}`} width="100%" height={spotify.kind === 'track' ? '152' : '352'} allow="encrypted-media; clipboard-write; fullscreen; picture-in-picture" loading="lazy" /> : <button className="outline-button" type="button" onClick={() => { stop(); setEmbed(true) }}>Show Spotify player</button>}</aside>
+  const spotifyPlayer = spotify ? <aside className="spotify-block">{embed ? <iframe title={title ?? 'Official Spotify player'} src={`https://open.spotify.com/embed/${spotify.kind}/${spotify.id}`} width="100%" height={spotify.kind === 'track' ? '152' : '352'} allow="encrypted-media; clipboard-write; fullscreen; picture-in-picture" loading="lazy" /> : <button className="outline-button" type="button" onClick={() => { stop(); setEmbed(true) }}>Show Spotify player</button>}</aside> : null
+  if (type === 'embed') return spotifyPlayer ?? <p>Audio unavailable</p>
+  if (type === 'analysis' || type === 'timestamp') {
+    const listeningPoint = type === 'timestamp'
+    return <aside className="analysis">
+      <p className="section-label">{listeningPoint ? 'LISTENING POINT' : 'ANALYSIS'}</p><h2>{title}</h2>{text && <p>{text}</p>}
+      {first?.audioUrl
+        ? <button className="outline-button" type="button" onClick={() => playSelection([first], 'EDITORIAL', context, seconds)}><Headphones size={17} /> {listeningPoint ? `Listen at ${formatDuration(seconds ?? 0)}` : `Listen to ${first.title}`}</button>
+        : spotifyPlayer ?? ((listeningPoint || Boolean(trackIds?.length)) && <p>Audio unavailable</p>)}
+    </aside>
   }
-  if (type === 'analysis' || type === 'timestamp') return <aside className="analysis"><p className="section-label">{type === 'timestamp' ? 'LISTENING POINT' : 'ANALYSIS'}</p><h2>{title}</h2>{text && <p>{text}</p>}{first && <button className="outline-button" type="button" onClick={() => playSelection(tracks, 'EDITORIAL', context, seconds)}><Headphones size={17} /> {type === 'timestamp' ? `Listen at ${formatDuration(seconds ?? 0)}` : `Listen to ${first.title}`}</button>}</aside>
-  if (!first) return null
+  if (type !== 'album' && type !== 'playlist' && type !== 'track') return null
+  if (!playable.length && spotifyPlayer) return spotifyPlayer
+  if (!first) return <p>Audio unavailable</p>
   const mode = type === 'album' ? 'ALBUM' : type === 'playlist' ? 'PLAYLIST' : 'TRACK'
-  const label = mode === 'ALBUM' ? 'PLAY ALBUM' : mode === 'PLAYLIST' ? 'PLAY SELECTION' : 'PLAY TRACK'
+  const label = mode === 'ALBUM' ? 'ALBUM' : mode === 'PLAYLIST' ? 'PLAYLIST' : 'TRACK'
+  const playLabel = playable.length < tracks.length ? 'Play available tracks' : mode === 'PLAYLIST' ? 'Play selection' : `Play ${label.toLowerCase()}`
   return <div className="listening-block">
     <Artwork src={first.art} />
     <div><p className="section-label">{label}</p><strong>{title || (mode === 'ALBUM' ? first.album : first.title)}</strong><p>{mode === 'PLAYLIST' ? `${tracks.length} tracks` : first.artist}</p></div>
-    <button className="player-play" type="button" aria-label={label} onClick={() => playSelection(tracks, mode, title || context)}><Play size={19} fill="currentColor" /></button>
+    {playable.length ? <button className="player-play" type="button" aria-label={playLabel} onClick={() => playSelection(playable, mode, title || context)}><Play size={19} fill="currentColor" /></button> : <span className="section-label">Audio unavailable</span>}
   </div>
 }

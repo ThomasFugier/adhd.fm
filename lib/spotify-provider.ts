@@ -1,5 +1,5 @@
 import type { Track } from './content'
-import { MockPlaybackProvider, type PlaybackProvider, spotifyItem } from './playback'
+import { type PlaybackProvider, spotifyItem } from './playback'
 
 /**
  * Adapter for an authorized, interactive Spotify session. The transport must
@@ -28,8 +28,8 @@ export class SpotifyPlaybackProvider implements PlaybackProvider {
   dispose() { this.transport.disconnect() }
 }
 
-export function createRadioProvider(sharedRadioEnabled = false, approvedTransport?: SpotifyTransport): PlaybackProvider {
+export function createRadioProvider(sharedRadioEnabled = false, approvedTransport?: SpotifyTransport): PlaybackProvider | null {
   if (sharedRadioEnabled && approvedTransport) return new SpotifyPlaybackProvider(approvedTransport)
-  return new MockPlaybackProvider()
+  return null
 }
 

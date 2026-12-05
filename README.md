@@ -1,6 +1,6 @@
 # ADHD.FM
 
-Radio indépendante, presse musicale et magazine d’écoute. Le MVP tourne en local avec une file de diffusion JSON, un Studio éditorial sur SQLite et des boucles électroniques de démonstration. La programmation et les articles fournis sont fictifs.
+Radio indépendante, presse musicale et magazine d’écoute. Le MVP tourne en local avec une file de diffusion JSON et un Studio éditorial sur SQLite. La programmation et les articles fournis sont fictifs.
 
 ## Démarrer
 
@@ -11,7 +11,7 @@ npm ci
 npm run dev -- --hostname 127.0.0.1
 ```
 
-Ouvrez [ADHD.FM](http://127.0.0.1:3000). Cliquez sur **Listen live**, puis ouvrez Press ou Magazine. Dans [Countercurrents](http://127.0.0.1:3000/magazine/courants-contraires), écoutez l’album ou un repère temporel, puis utilisez **Back to live**. Sur mobile, le chevron du mini-lecteur ouvre ses commandes et sa pochette en plein écran.
+Ouvrez [ADHD.FM](http://127.0.0.1:3000) pour consulter la grille, la presse et le magazine. **Listen live** lance le direct lorsqu’une source audio est disponible. Sur mobile, le chevron du mini-lecteur ouvre ses commandes et sa pochette en plein écran.
 
 Le serveur initialise `.radio-data/radio.sqlite` à la première lecture. Réglez `RADIO_DB_PATH` pour séparer des environnements ou placer la base sur un volume persistant.
 
@@ -34,13 +34,13 @@ Déposez un fichier `.json` par journée ou créneau dans `.radio-data/queue/`. 
 
 Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export du Studio pour retrouver les identifiants `trackId` et `showId`. Indiquez `startsAt` avec un décalage explicite ou `Z`, puis ordonnez les passages par heure. Un passage commence à la fin du précédent, sauf si son propre `startsAt` fixe une heure ultérieure. Un `audioUrl` HTTPS ou local comme `/audio/morceau.mp3` permet de fournir un enregistrement autorisé. Ajoutez les fichiers audio locaux sous `public/audio/` avant de démarrer le serveur. Les fichiers JSON sont vérifiés en ordre alphabétique et un fichier en conflit avec un fichier déjà chargé est signalé dans Studio.
 
-Le lecteur recharge la file chaque minute. Il rejoint le passage à son temps courant. Dans les trous, le relais déroule [Highway to Hell](https://www.acdc.com/music/highway-to-hell/) d’AC/DC et cède la place à l’heure du prochain passage. En configuration standard, les titres et les durées pilotent la démo sonore. Pour utiliser des copies autorisées, placez les dix MP3 en ordre d’album sous `public/audio/highway-to-hell/`, nommés `01.mp3` à `10.mp3`, puis réglez `RADIO_FALLBACK_AUDIO_BASE=/audio/highway-to-hell` et redémarrez. Une base HTTPS de votre hébergement audio convient aussi.
+Le lecteur recharge la file chaque minute et rejoint le passage à son temps courant. Sans source audio disponible, le direct reste silencieux. Pour activer le relais [Highway to Hell](https://www.acdc.com/music/highway-to-hell/) d’AC/DC entre deux passages, placez dix copies MP3 autorisées en ordre d’album sous `public/audio/highway-to-hell/`, nommées `01.mp3` à `10.mp3`, puis réglez `RADIO_FALLBACK_AUDIO_BASE=/audio/highway-to-hell` et redémarrez. Une base HTTPS de votre hébergement audio convient aussi.
 
 ## Flux récent
 
-Depuis la Radio, ouvrez **Recent stream**. La démo mélange les titres de la bibliothèque de démonstration et les enchaîne dans le lecteur.
+Depuis la Radio, ouvrez **Recent stream** pour vérifier l’état de la connexion Spotify. La sélection est disponible avec un compte connecté et les permissions de lecture requises.
 
-Pour tester avec un vrai compte, configurez l’application Spotify comme expliqué dans [la documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé) et activez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Connectez un compte Premium depuis **Play your Spotify music** ou le menu Spotify. **Recent stream** charge les écoutes et prépare l’onglet. Cliquez sur **Play in the ADHD.FM player** pour lancer le son. Si le compte était déjà associé avec les permissions de base, utilisez d’abord **Reconnect for playback**. Le lecteur global reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours.
+Pour activer l’intégration, configurez l’application Spotify et définissez `SPOTIFY_RECENT_MODE=true` dans `.env.local` ou les variables du projet Vercel. Ouvrez le site depuis la même origine que le callback enregistré. Dans **Recent stream**, cliquez sur **Link your Spotify account** pour connecter un compte Premium ou **Reconnect for playback** pour compléter ses permissions. Une fois la sélection chargée, cliquez sur **Play in the ADHD.FM player**. Le lecteur global reste actif entre les pages et le suivi renouvelle la sélection sans modifier la lecture en cours. [Documentation d’intégration](SPOTIFY_LIMITATIONS.md#flux-récent-privé)
 
 ## Vérifier
 
