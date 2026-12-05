@@ -123,6 +123,10 @@ async function mockSpotifyTab(page: Page) {
         })
       }
       constructor() {
+        window.addEventListener('test-spotify-device', event => {
+          const { type, id } = (event as CustomEvent<{ type: string; id: string }>).detail
+          this.listeners.get(type)?.({ device_id: id })
+        })
         window.addEventListener('confirm-test-spotify-playback', event => {
           this.track = (event as CustomEvent<typeof this.track>).detail
           this.updatePlayback(false)
@@ -260,6 +264,47 @@ test('radio joins the shared playlist clock and yields to article playback', asy
   const rejoin = page.waitForRequest('**/api/spotify/play-radio')
   await join.click()
   expect((await rejoin).postDataJSON()).toEqual(expected)
+})
+
+test('live radio recovers a lost browser device and retries a temporary playback failure', async ({ page }) => {
+  const confirmPlayback = await mockSpotifyTab(page)
+  const time = 35_500
+  const { track } = resolveRadioPlaylist(time, testRadioTracks)
+  await page.clock.setFixedTime(new Date(time))
+  await page.goto('/')
+  const player = page.getByRole('region', { name: 'Global player' })
+  const playback = { uri: track.uri, name: track.title, artist: 'Test artist' }
+  const first = page.waitForResponse('**/api/spotify/play-radio')
+  await page.getByRole('button', { name: 'Listen to radio' }).click()
+  expect((await first).ok()).toBe(true)
+  await confirmPlayback(playback)
+  await expect(player.getByText('Listening live', { exact: true })).toBeVisible()
+
+  await page.route('**/api/spotify/play-radio', route => route.fulfill({
+    status: 503,
+    json: { error: 'Spotify is temporarily unavailable.' },
+  }), { times: 1 })
+  const attempts: unknown[] = []
+  page.on('request', request => {
+    if (request.url().endsWith('/api/spotify/play-radio')) attempts.push(request.postDataJSON())
+  })
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-spotify-device', {
+    detail: { type: 'not_ready', id: 'adhd-fm-tab' },
+  })))
+  await expect(player.getByText('Listening live', { exact: true })).toHaveCount(0)
+  await expect(player.getByText('Reconnecting…', { exact: true })).toBeVisible()
+
+  const failed = page.waitForResponse(response => response.url().endsWith('/api/spotify/play-radio') && response.status() === 503)
+  const retry = page.waitForResponse(response => response.url().endsWith('/api/spotify/play-radio') && response.ok())
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-spotify-device', {
+    detail: { type: 'ready', id: 'restored-browser-tab' },
+  })))
+  await failed
+  await retry
+  expect(attempts).toEqual([{ deviceId: 'restored-browser-tab' }, { deviceId: 'restored-browser-tab' }])
+  await confirmPlayback(playback)
+  await expect(player.getByText('Listening live', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Spotify connected', exact: true })).toBeVisible()
 })
 
 test('the upcoming lineup refreshes without navigation and a track click leaves radio mode', async ({ page }) => {

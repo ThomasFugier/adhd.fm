@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { radioOwnerCookie } from '../../../../lib/radio-owner'
 import {
-  checkSpotify, clearRadioOwner, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
+  checkSpotify, clearRadioOwner, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, readSpotifySession, recentScope, recentSpotifyEnabled, refreshSpotify, saveSpotify,
   RadioPlaylistError, sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRadioLineup, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
@@ -51,21 +51,33 @@ function spotifyError(error: unknown, fallback: string) {
 async function privateSpotify(
   request: NextRequest, config: Config, scope: string[], fallback: string,
   run: (session: Connection['session']) => Promise<object>,
+  forceRefresh = false,
 ) {
   if (!recentIsEnabledForOrigin(request, config)) {
     return NextResponse.json({ error: 'Recent stream is disabled or this URL does not match the Spotify callback origin.' }, { status: 403, headers })
   }
+  const hasScope = (session: Connection['session']) => scope.every(value => session.scopes?.includes(value))
+  const execute = async (session: Connection['session']) => hasScope(session)
+    ? NextResponse.json(await run(session), { headers })
+    : NextResponse.json({ error: 'Reconnect your account from Spotify account to grant the required permissions.' }, { status: 403, headers })
+
   let connection: Connection | null = null
   let response: NextResponse
   try {
     connection = await checkSpotify(config, request.cookies.get(sessionCookie)?.value)
-    const granted = connection?.session.scopes ?? []
     if (!connection) {
       response = NextResponse.json({ error: 'Connect your Spotify account.' }, { status: 401, headers })
-    } else if (!scope.every(value => granted.includes(value))) {
-      response = NextResponse.json({ error: 'Reconnect your account from Recent stream to grant the required permissions.' }, { status: 403, headers })
     } else {
-      response = NextResponse.json(await run(connection.session), { headers })
+      if (forceRefresh && !connection.refreshed && hasScope(connection.session)) {
+        connection = await refreshSpotify(config, connection.session)
+      }
+      try {
+        response = await execute(connection.session)
+      } catch (error) {
+        if (connection.refreshed || !(error instanceof SpotifyRequestError) || error.status !== 401) throw error
+        connection = await refreshSpotify(config, connection.session)
+        response = await execute(connection.session)
+      }
     }
   } catch (error) {
     response = spotifyError(error, fallback)
@@ -79,7 +91,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const config = spotifyConfig()
   const cookie = request.cookies.get(sessionCookie)?.value
   if (action === 'status') {
-    const result = config ? await checkSpotify(config, cookie).catch(() => null) : null
+    const result = config ? await checkSpotify(config, cookie).catch(error => {
+      if (error instanceof SpotifyRequestError && error.status === 401) return null
+      const session = readSpotifySession(config, cookie)
+      return session ? { session, refreshed: false } : null
+    }) : null
     const recentEnabled = Boolean(config && recentIsEnabledForOrigin(request, config))
     const response = NextResponse.json({
       configured: Boolean(config),
@@ -106,8 +122,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
   if (action === 'web-token') {
     const fetchSite = request.headers.get('sec-fetch-site')
-    if (fetchSite && fetchSite !== 'same-origin') return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
-    return privateSpotify(request, config, spotifySdkScopes, 'Spotify browser playback is temporarily unavailable.', async session => ({ accessToken: session.access }))
+    const forceRefresh = request.nextUrl.searchParams.get('refresh') === '1'
+    if ((fetchSite || forceRefresh) && fetchSite !== 'same-origin') {
+      return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
+    }
+    return privateSpotify(request, config, spotifySdkScopes, 'Spotify browser playback is temporarily unavailable.',
+      async session => ({ accessToken: session.access }), forceRefresh)
   }
   return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
 }

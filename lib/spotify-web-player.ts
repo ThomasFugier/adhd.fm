@@ -67,9 +67,14 @@ export type SpotifyWebPlayback = {
   canSkipPrevious: boolean
 }
 
+type PlayerIssueKind = 'temporary' | 'session' | 'permission' | 'unsupported' | 'autoplay' | 'playback'
+type PlayerIssue = { kind: PlayerIssueKind; message: string }
+
 type BrowserPlayerState = {
   status: 'idle' | 'connecting' | 'ready' | 'error'
   deviceId: string | null
+  readyVersion: number
+  issue: PlayerIssue | null
   error: string
   state: SpotifyWebPlayback | null
 }
@@ -77,11 +82,12 @@ type BrowserPlayerState = {
 type Connection = {
   abort: AbortController
   player?: SpotifyPlayer
+  deviceId?: string
   playback?: SpotifyWebPlayback
   timeout?: ReturnType<typeof setTimeout>
 }
 
-const idle: BrowserPlayerState = { status: 'idle', deviceId: null, error: '', state: null }
+const idle: BrowserPlayerState = { status: 'idle', deviceId: null, readyVersion: 0, issue: null, error: '', state: null }
 const reconnectMessage = 'Reconnect your Spotify account to enable browser playback.'
 const playerUnavailable = 'Spotify browser playback is unavailable.'
 let sdkLoad: Promise<SpotifyConstructor> | undefined
@@ -155,6 +161,9 @@ function normalizeState(playback: SpotifyPlayback): SpotifyWebPlayback {
 
 export function useSpotifyWebPlayer() {
   const connection = useRef<Connection | null>(null)
+  const readyVersion = useRef(0)
+  const issueRef = useRef<PlayerIssue | null>(null)
+  const needsFreshToken = useRef(false)
   const [snapshot, setSnapshot] = useState<BrowserPlayerState>(idle)
 
   const release = useCallback(() => {
@@ -170,6 +179,8 @@ export function useSpotifyWebPlayer() {
 
   const disconnect = useCallback(() => {
     release()
+    issueRef.current = null
+    needsFreshToken.current = false
     setSnapshot(idle)
   }, [release])
 
@@ -183,24 +194,31 @@ export function useSpotifyWebPlayer() {
     const current: Connection = { abort: new AbortController() }
     const { signal } = current.abort
     connection.current = current
+    issueRef.current = null
     setSnapshot({ ...idle, status: 'connecting' })
     let tokenDelivered = false
 
-    function fail(error: string) {
+    function fail(kind: PlayerIssueKind, message: string) {
       if (signal.aborted) return
+      const issue = { kind, message }
+      issueRef.current = issue
       release()
-      setSnapshot({ ...idle, status: 'error', error })
+      setSnapshot({ ...idle, status: 'error', issue, error: message })
     }
 
-    function report(error: string) {
-      if (!signal.aborted) setSnapshot(previous => ({ ...previous, error }))
+    function report(kind: PlayerIssueKind, message: string) {
+      if (signal.aborted) return
+      const issue = { kind, message }
+      issueRef.current = issue
+      setSnapshot(previous => ({ ...previous, issue, error: message }))
     }
 
     async function getOAuthToken(callback: (token: string) => void) {
       try {
-        const response = await fetch('/api/spotify/web-token', { cache: 'no-store', signal })
+        const url = needsFreshToken.current ? '/api/spotify/web-token?refresh=1' : '/api/spotify/web-token'
+        const response = await fetch(url, { cache: 'no-store', signal })
         if (response.status === 401 || response.status === 403) {
-          fail(reconnectMessage)
+          fail(response.status === 401 ? 'session' : 'permission', reconnectMessage)
           return
         }
         if (!response.ok) throw new Error(playerUnavailable)
@@ -208,9 +226,10 @@ export function useSpotifyWebPlayer() {
         if (typeof body.accessToken !== 'string' || !body.accessToken) throw new Error(playerUnavailable)
         if (signal.aborted) return
         tokenDelivered = true
+        needsFreshToken.current = false
         callback(body.accessToken)
       } catch {
-        fail('Could not authorise the Spotify browser player. Try again.')
+        fail('temporary', 'Could not authorise the Spotify browser player. Try again.')
       }
     }
 
@@ -220,35 +239,52 @@ export function useSpotifyWebPlayer() {
         if (signal.aborted) return
         const player = new Player({ name: 'ADHD.FM browser', volume, getOAuthToken })
         current.player = player
-        current.timeout = setTimeout(() => fail(tokenDelivered
+        current.timeout = setTimeout(() => fail('temporary', tokenDelivered
           ? 'Spotify did not register this tab as a player. Check protected content and privacy extensions, then retry.'
           : 'The Spotify player did not request a connection for this tab. Reload the page and retry.'), 20_000)
 
         player.addListener('ready', ({ device_id }) => {
           if (signal.aborted) return
           clearTimeout(current.timeout)
-          setSnapshot(previous => ({ ...previous, status: 'ready', deviceId: device_id, error: '' }))
+          issueRef.current = null
+          current.deviceId = device_id
+          const version = ++readyVersion.current
+          setSnapshot(previous => ({ ...previous, status: 'ready', deviceId: device_id, readyVersion: version, issue: null, error: '' }))
         })
-        player.addListener('not_ready', () => fail('Spotify disconnected from this browser. Reconnect to continue.'))
+        player.addListener('not_ready', ({ device_id }) => {
+          if (signal.aborted || current.deviceId !== device_id) return
+          current.deviceId = undefined
+          current.playback = undefined
+          issueRef.current = null
+          setSnapshot({ ...idle, status: 'connecting' })
+          // Let the same SDK player come back first to preserve browser audio activation.
+          current.timeout = setTimeout(() => fail('temporary', 'Spotify lost the connection to this tab. Try playing again.'), 3_000)
+        })
         player.addListener('player_state_changed', playback => {
-          if (signal.aborted) return
+          if (signal.aborted || !current.deviceId) return
           const state = playback ? normalizeState(playback) : null
           current.playback = state ?? undefined
+          if (state && !state.paused) issueRef.current = null
           setSnapshot(previous => ({
             ...previous,
-            error: state && !state.paused ? '' : previous.error,
+            issue: issueRef.current,
+            error: issueRef.current?.message ?? '',
             state,
           }))
         })
-        player.addListener('initialization_error', () => fail('This browser does not support protected Spotify audio.'))
-        player.addListener('authentication_error', () => fail(reconnectMessage))
-        player.addListener('account_error', () => fail('Spotify Premium is required for browser playback.'))
-        player.addListener('playback_error', () => report('Spotify could not play this track in the browser.'))
-        player.addListener('autoplay_failed', () => report('This browser blocked playback. Press Play again to enable audio.'))
+        player.addListener('initialization_error', () => fail('unsupported', 'This browser does not support protected Spotify audio.'))
+        player.addListener('authentication_error', () => {
+          if (signal.aborted) return
+          needsFreshToken.current = true
+          fail('temporary', 'Spotify needs to renew playback in this tab.')
+        })
+        player.addListener('account_error', () => fail('unsupported', 'Spotify Premium is required for browser playback.'))
+        player.addListener('playback_error', () => report('playback', 'Spotify could not play this track in the browser.'))
+        player.addListener('autoplay_failed', () => report('autoplay', 'This browser blocked playback. Press Play again to enable audio.'))
 
-        if (!(await player.connect())) fail('Could not connect the Spotify browser player. Try again.')
+        if (!(await player.connect())) fail('temporary', 'Could not connect the Spotify browser player. Try again.')
       } catch {
-        fail(playerUnavailable)
+        fail('temporary', playerUnavailable)
       }
     }
 
@@ -264,7 +300,14 @@ export function useSpotifyWebPlayer() {
 
     return {
       readPlayback: () => connection.current?.playback,
-      activate: () => invoke(player => player.activateElement()),
+      readIssue: () => issueRef.current,
+      activate: () => {
+        if (issueRef.current?.kind === 'autoplay' || issueRef.current?.kind === 'playback') {
+          issueRef.current = null
+          setSnapshot(previous => ({ ...previous, issue: null, error: '' }))
+        }
+        return invoke(player => player.activateElement())
+      },
       pause: () => invoke(player => player.pause()),
       toggle: () => invoke(player => player.togglePlay()),
       previous: () => invoke(player => player.previousTrack()),

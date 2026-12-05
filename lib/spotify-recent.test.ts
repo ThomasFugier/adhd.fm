@@ -357,6 +357,79 @@ describe('Mode récent privé', () => {
     expect(await result.json()).toEqual({ accessToken: 'fresh-access' })
   })
 
+  it('refreshes a rejected access token and retries on the same browser device', async () => {
+    const session = await connect()
+    transport.mockClear()
+    transport
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ access_token: 'fresh-access', refresh_token: 'rotated-refresh', expires_in: 3600 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+    const result = await play(session)
+    expect(await result.json()).toEqual({ ok: true })
+    const cookie = result.cookies.get('ho_spotify')!
+    expect(await (await get('web-token', '', `${cookie.name}=${cookie.value}`)).json()).toEqual({ accessToken: 'fresh-access' })
+
+    const target = 'https://api.spotify.com/v1/me/player/play?device_id=browser-device'
+    expect(transport).toHaveBeenNthCalledWith(1, target, expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-access' }) }))
+    expect(transport).toHaveBeenNthCalledWith(3, target, expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: 'Bearer fresh-access' }),
+      body: JSON.stringify({ uris: [uri] }),
+    }))
+
+    transport.mockResolvedValueOnce(Response.json({ access_token: 'forced-access', expires_in: 3600 }))
+    const forced = new NextRequest(`${origin}/api/spotify/web-token?refresh=1`, {
+      headers: { cookie: `${cookie.name}=${cookie.value}`, host: new URL(origin).host, 'sec-fetch-site': 'same-origin' },
+    })
+    expect(await (await GET(forced, { params: Promise.resolve({ action: 'web-token' }) })).json()).toEqual({ accessToken: 'forced-access' })
+    expect(transport).toHaveBeenLastCalledWith('https://accounts.spotify.com/api/token', expect.objectContaining({
+      body: new URLSearchParams({ client_id: 'test-app', grant_type: 'refresh_token', refresh_token: 'rotated-refresh' }),
+    }))
+  })
+
+  it('shares an in-flight refresh across concurrent same-origin forced and expired requests', async () => {
+    const session = await connect(recentScopes, 1)
+    transport.mockClear()
+    const refresh = Promise.withResolvers<Response>()
+    transport.mockReturnValueOnce(refresh.promise)
+
+    const forced = new NextRequest(`${origin}/api/spotify/web-token?refresh=1`, {
+      headers: { cookie: session, host: new URL(origin).host, 'sec-fetch-site': 'same-origin' },
+    })
+    const regular = get('web-token', '', session)
+    const retried = GET(forced, { params: Promise.resolve({ action: 'web-token' }) })
+    await vi.waitFor(() => expect(transport).toHaveBeenCalledTimes(1))
+    refresh.resolve(Response.json({ access_token: 'shared-access', expires_in: 3600 }))
+
+    for (const result of await Promise.all([regular, retried])) {
+      expect(await result.json()).toEqual({ accessToken: 'shared-access' })
+      expect(result.cookies.get('ho_spotify')?.httpOnly).toBe(true)
+    }
+    expect(transport).toHaveBeenCalledTimes(1)
+    expect((await get('web-token', '?refresh=1', session)).status).toBe(403)
+  })
+
+  it('keeps the account linked during temporary Spotify failures when checking status', async () => {
+    const session = await connect(recentScopes, 1)
+    transport
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }))
+
+    expect(await (await get('status', '', session)).json()).toMatchObject({ connected: true, browserAuthorized: true })
+    expect(await (await get('status', '', session)).json()).toMatchObject({ connected: false, browserAuthorized: false })
+  })
+
+  it('distinguishes a revoked refresh token from a temporary Spotify error', async () => {
+    const session = await connect()
+    transport
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(Response.json({ error: 'invalid_grant' }, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+
+    expect((await play(session)).status).toBe(401)
+    expect((await play(session)).status).toBe(502)
+  })
+
   it('déduplique les écoutes et ne conserve que les titres Spotify lisibles', async () => {
     const session = await connect()
     transport.mockResolvedValueOnce(Response.json({ items: [

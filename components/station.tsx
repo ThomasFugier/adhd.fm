@@ -40,6 +40,10 @@ export function useStation() {
 
 const pages = [['/', 'Radio'], ['/press', 'Press'], ['/magazine', 'Magazine']] as const
 
+class PlaybackRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly retryAfterMs = 0) { super(message) }
+}
+
 export function Station({ content, initialTime, children }: { content: Content; initialTime: number; children: React.ReactNode }) {
   const pathname = usePathname()
   const [now, setNow] = useState(initialTime)
@@ -57,7 +61,9 @@ export function Station({ content, initialTime, children }: { content: Content; 
   const [spotifyQueue, setSpotifyQueue] = useState<RecentTrack[] | null>(null)
   const [radioMode, setRadioMode] = useState(false)
   const [startingRadio, setStartingRadio] = useState(false)
-  const [radioSlot, setRadioSlot] = useState<{ url: string; nextAt: number } | null>(null)
+  const [radioSlot, setRadioSlot] = useState<{ url: string; nextAt: number; readyVersion: number } | null>(null)
+  const [radioRetryAt, setRadioRetryAt] = useState<number | null>(null)
+  const radioFailures = useRef(0)
   const spotifyRequest = useRef(0)
   const pendingSpotifyPost = useRef<Promise<Response | undefined>>(Promise.resolve(undefined))
   const isIdle = playback.mode === 'RADIO'
@@ -105,6 +111,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     setSpotifyQueue(null)
     setRadioMode(false)
     setStartingRadio(false)
+    setRadioRetryAt(null)
     setAccount(account => ({ ...account, connected: false, browserAuthorized: false }))
   }, [disconnectSpotify])
 
@@ -155,6 +162,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     setError('')
     setRadioMode(radio)
     setStartingRadio(radio)
+    setRadioRetryAt(null)
     stopLocal()
     setSpotifyQueue(selection)
     try {
@@ -174,8 +182,11 @@ export function Station({ content, initialTime, children }: { content: Content; 
       if (!response.ok) {
         const { error } = await response.json().catch(() => ({})) as { error?: string }
         if (request !== spotifyRequest.current) return
-        if (response.status === 401) markSpotifyDisconnected()
-        throw new Error(error || 'Could not start Spotify in this browser.')
+        const retryAfter = response.headers.get('Retry-After')
+        const retryAfterMs = response.status === 429
+          ? 1000 * (retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : 30)
+          : 0
+        throw new PlaybackRequestError(error || 'Could not start Spotify in this browser.', response.status, retryAfterMs)
       }
 
       let expectedUrl: string | undefined
@@ -184,27 +195,44 @@ export function Station({ content, initialTime, children }: { content: Content; 
         if (request !== spotifyRequest.current) return
         expectedUrl = `https://open.spotify.com/track/${uri.slice('spotify:track:'.length)}`
         const receivedAt = Date.now()
-        setRadioSlot({ url: expectedUrl, nextAt: receivedAt + end - serverTime })
+        setRadioSlot({ url: expectedUrl, nextAt: receivedAt + end - serverTime, readyVersion: spotify.readyVersion })
         setNow(receivedAt)
       }
 
       const deadline = performance.now() + 10_000
       while (request === spotifyRequest.current) {
+        const issue = spotify.readIssue()
+        if (issue && issue.kind !== 'playback') throw new Error(issue.message)
         const current = spotify.readPlayback()
         if (current && !current.paused) {
           const matches = expectedUrl
             ? current.url === expectedUrl
             : current.url !== previousTrack || selection.some(item => item.url === current.url)
-          if (matches) return
+          if (matches) {
+            if (radio) radioFailures.current = 0
+            return
+          }
         }
         if (performance.now() >= deadline) throw new Error('Spotify did not start audio in this tab. Try again.')
         await new Promise(resolve => window.setTimeout(resolve, 250))
       }
     } catch (error) {
-      if (request === spotifyRequest.current) {
-        setSpotifyQueue(previousQueue)
-        if (radio) setRadioMode(false)
+      if (request !== spotifyRequest.current) return
+      const httpError = error instanceof PlaybackRequestError ? error : null
+      const issue = spotify.readIssue()
+      if (httpError?.status === 401 || issue?.kind === 'session') {
+        markSpotifyDisconnected()
+        throw error
       }
+      const terminalIssue = issue?.kind === 'autoplay' || issue?.kind === 'permission' || issue?.kind === 'unsupported'
+      const transient = httpError === null || [404, 408, 429].includes(httpError.status) || httpError.status >= 500
+      if (radio && !terminalIssue && transient && radioFailures.current < 3 && (httpError?.retryAfterMs ?? 0) <= 60_000) {
+        const delay = Math.max(1000 * 2 ** radioFailures.current++, httpError?.retryAfterMs ?? 0)
+        setRadioRetryAt(Date.now() + delay)
+        return
+      }
+      setSpotifyQueue(previousQueue)
+      if (radio) setRadioMode(false)
       throw error
     } finally {
       if (request === spotifyRequest.current) setStartingRadio(false)
@@ -216,6 +244,9 @@ export function Station({ content, initialTime, children }: { content: Content; 
   }
 
   async function joinRadio() {
+    radioFailures.current = 0
+    setRadioRetryAt(null)
+    setError('')
     if (!spotify.deviceId) {
       setRadioMode(true)
       setRadioSlot(null)
@@ -229,16 +260,52 @@ export function Station({ content, initialTime, children }: { content: Content; 
     void joinRadio().catch(error => setError(error instanceof Error ? error.message : 'Could not join the stream.'))
   }
 
+  const radioDue = !radioSlot || now >= radioSlot.nextAt || radioSlot.readyVersion !== spotify.readyVersion
+  const autoplayBlocked = spotify.issue?.kind === 'autoplay'
+  const radioAudioLost = Boolean(radioSlot && (!spotify.state || spotify.issue?.kind === 'playback' || autoplayBlocked))
+  const retryingRadio = radioMode && (radioRetryAt !== null || spotify.status === 'connecting' ||
+    (spotify.status === 'error' && spotify.issue?.kind === 'temporary'))
+
   const syncRadio = useEffectEvent(() => {
-    if (!radioMode || !spotify.deviceId || (radioSlot && Date.now() < radioSlot.nextAt)) return
+    if (!radioMode || startingRadio) return
+    if (autoplayBlocked) {
+      setRadioMode(false)
+      setRadioRetryAt(null)
+      return
+    }
+    if (spotify.status === 'error') {
+      if (spotify.issue?.kind === 'temporary' && radioFailures.current < 3) {
+        radioFailures.current++
+        enableSpotifyBrowser()
+      } else {
+        setRadioMode(false)
+        setRadioRetryAt(null)
+      }
+      return
+    }
+    if (!spotify.deviceId || (!radioDue && !radioAudioLost && radioRetryAt === null)) return
     void startSpotifyPlayback([], true, true).catch(error => setError(error instanceof Error ? error.message : 'Could not continue the radio.'))
   })
-  const radioDue = !radioSlot || now >= radioSlot.nextAt
+
   useEffect(() => {
-    if (!radioMode || !spotify.deviceId || startingRadio || !radioDue) return
-    const timer = window.setTimeout(syncRadio, 0)
+    if (!radioMode || startingRadio) return
+    const readyToPlay = spotify.deviceId && (radioDue || radioAudioLost || radioRetryAt !== null)
+    if (!readyToPlay && spotify.status !== 'error' && !autoplayBlocked) return
+    const delay = autoplayBlocked ? 0 : radioRetryAt !== null ? Math.max(0, radioRetryAt - Date.now())
+      : spotify.status === 'error' ? 1000 : radioDue ? 0 : 1800
+    const timer = window.setTimeout(syncRadio, delay)
     return () => window.clearTimeout(timer)
-  }, [radioMode, spotify.deviceId, startingRadio, radioDue])
+  }, [radioMode, spotify.deviceId, spotify.status, startingRadio, radioDue, radioAudioLost, radioRetryAt, autoplayBlocked])
+
+  useEffect(() => {
+    if (spotify.issue?.kind !== 'session' && spotify.issue?.kind !== 'permission') return
+    const kind = spotify.issue.kind
+    const timer = window.setTimeout(() => {
+      if (kind === 'session') markSpotifyDisconnected()
+      else setAccount(account => ({ ...account, browserAuthorized: false }))
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [spotify.issue, markSpotifyDisconnected])
 
   const playSelection = (tracks: Track[], mode: PlaybackMode, context: string, at = 0) => {
     const queue = tracks.filter(item => item.audioUrl)
@@ -316,7 +383,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
 
   const queue = playback.queue.slice(playback.index + 1)
   const spotifyMode = radioMode || spotifyQueue !== null || spotify.state !== null
-  const radioTrack = radioMode && !startingRadio && radioSlot && spotify.state?.url === radioSlot.url ? spotify.state : null
+  const radioTrack = radioMode && !startingRadio && !radioAudioLost && radioSlot?.readyVersion === spotify.readyVersion && spotify.state?.url === radioSlot?.url ? spotify.state : null
   const spotifyTrack = radioMode ? radioTrack : spotify.state
   const active = spotifyMode ? Boolean(spotifyTrack && !spotifyTrack.paused) : playing
   const live = radioMode || (!spotifyMode && isIdle)
@@ -341,8 +408,8 @@ export function Station({ content, initialTime, children }: { content: Content; 
   }
   const value: StationValue = {
     content, now, playing: active, visualPlaying: !spotifyMode && active && !muted && volume > 0, readSpectrum,
-    mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, startingRadio,
-    playSelection, spotifyBrowser: spotify, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere, joinRadio,
+    mode: live ? 'RADIO' : spotifyMode ? 'SPOTIFY' : playback.mode, radioTrack, startingRadio: startingRadio || retryingRadio,
+    playSelection, spotifyBrowser: { ...spotify, error: retryingRadio ? '' : spotify.error }, spotifyAccount: account, enableSpotifyBrowser, playSpotifyHere, joinRadio,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -361,7 +428,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
     <main id="main" inert={expanded}>{children}</main>
     <footer className="site-footer" inert={expanded}><span>{stationName} <span className="footer-demo">Demo edition</span></span><nav aria-label="Tools"><Link href="/lab">Generative Lab</Link></nav></footer>
     <section className={`global-player ${live ? 'player-live' : 'player-on-demand'} ${expanded ? 'player-expanded' : ''}`} aria-label="Global player" onKeyDown={event => { if (expanded && event.key === 'Escape') setExpanded(false) }}>
-      {(error || (spotifyMode && spotify.error)) && <p className="player-error" role="status">{error || spotify.error}</p>}
+      {(error || (spotifyMode && !retryingRadio && spotify.error)) && <p className="player-error" role="status">{error || spotify.error}</p>}
       <div className="player-inner">
         <div className="player-meta">
           <div className="mini-art">{art ? <Artwork src={art} /> : <TowerMark size={25} />}</div>
@@ -373,7 +440,7 @@ export function Station({ content, initialTime, children }: { content: Content; 
         </div>
         <div className="player-core">
           {live ? (
-            <span className="player-live-status" role="status"><span className={`signal-dot ${active ? '' : 'offline'}`} />{active ? 'Listening live' : startingRadio ? 'Joining stream…' : 'Off air'}</span>
+            <span className="player-live-status" role="status"><span className={`signal-dot ${active ? '' : 'offline'}`} />{active ? 'Listening live' : retryingRadio ? 'Reconnecting…' : startingRadio ? 'Joining stream…' : 'Off air'}</span>
           ) : <>
             <div className="player-controls">
               <button className="icon-button transport" type="button" onClick={() => spotifyMode ? controlSpotify(spotify.previous) : jump(playback.index - 1)} disabled={spotifyMode ? !spotifyTrack?.canSkipPrevious : playback.index === 0} aria-label="Previous track"><SkipBack size={16} fill="currentColor" /></button>

@@ -25,6 +25,7 @@ export const playbackScope = 'user-modify-playback-state'
 export const spotifySdkScopes = ['streaming', 'user-read-email', 'user-read-private']
 const recentScopes = [playbackStateScope, recentScope, playbackScope, ...spotifySdkScopes]
 const loopbackHosts = ['127.0.0.1', '[::1]']
+const pendingRefreshes = new Map<string, Promise<Session>>()
 
 export function spotifyConfig() {
   const { SPOTIFY_CLIENT_ID: id, SPOTIFY_REDIRECT_URI: redirect, SPOTIFY_SESSION_SECRET: secret } = process.env
@@ -107,7 +108,10 @@ async function tokenRequest(config: Config, params: Record<string, string>, prev
     method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(8000),
     body: new URLSearchParams({ client_id: config.id, ...params }),
   })
-  if (previous && response.status === 400) throw new SpotifyRequestError(401, null)
+  if (previous && response.status === 400) {
+    const failure = await response.json().catch(() => null) as { error?: string } | null
+    if (failure?.error === 'invalid_grant') throw new SpotifyRequestError(401, null)
+  }
   assertSpotifyResponse(response)
   const token = tokensSchema.parse(await response.json())
   const refreshToken = token.refresh_token ?? previous?.refresh
@@ -138,12 +142,28 @@ export async function finishSpotify(config: Config, query: URLSearchParams, cook
   return result
 }
 
-export async function checkSpotify(config: Config, cookie?: string) {
+export async function refreshSpotify(config: Config, previous: Session) {
+  const key = createHash('sha256').update(config.id).update('\0').update(previous.refresh).digest('hex')
+  let pending = pendingRefreshes.get(key)
+  if (!pending) {
+    pending = tokenRequest(config, { grant_type: 'refresh_token', refresh_token: previous.refresh }, previous)
+      .finally(() => { pendingRefreshes.delete(key) })
+    pendingRefreshes.set(key, pending)
+  }
+  const session = await pending
+  return { session: { ...session, accountId: previous.accountId }, refreshed: true }
+}
+
+export function readSpotifySession(config: Config, cookie?: string) {
   const parsed = sessionSchema.safeParse(open(cookie, config.key))
-  if (!parsed.success) return null
-  if (parsed.data.expires > Date.now() + 30_000) return { session: parsed.data, refreshed: false }
-  const session = await tokenRequest(config, { grant_type: 'refresh_token', refresh_token: parsed.data.refresh }, parsed.data)
-  return { session, refreshed: true }
+  return parsed.success ? parsed.data : null
+}
+
+export async function checkSpotify(config: Config, cookie?: string) {
+  const session = readSpotifySession(config, cookie)
+  if (!session) return null
+  if (session.expires > Date.now() + 30_000) return { session, refreshed: false }
+  return refreshSpotify(config, session)
 }
 
 export async function spotifyAccountIdentity(session: Session) {
