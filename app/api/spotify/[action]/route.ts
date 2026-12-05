@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
   checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  sessionCookie, spotifyConfig, spotifyDevices, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify, streamingScope,
+  sessionCookie, spotifyConfig, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, startSpotify, streamingScope,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
@@ -26,7 +26,7 @@ function spotifyError(error: unknown, fallback: string) {
   if (error instanceof SpotifyRequestError) {
     if (error.status === 401) return NextResponse.json({ error: 'Reconnect your Spotify account.' }, { status: 401, headers })
     if (error.status === 403) return NextResponse.json({ error: 'Spotify declined the request. In Development Mode, check that this account is allowed in User Management. Playback also requires Premium.' }, { status: 403, headers })
-    if (error.status === 404) return NextResponse.json({ error: 'Spotify could not find the requested item. To play your selection, open Spotify and refresh the device list.' }, { status: 404, headers })
+    if (error.status === 404) return NextResponse.json({ error: 'Spotify could not start that track in this tab.' }, { status: 404, headers })
     if (error.status === 429) {
       const delay = error.retryAfter && /^\d{1,9}$/.test(error.retryAfter) ? error.retryAfter : '30'
       return NextResponse.json({ error: 'Spotify is limiting requests. Try again after the indicated delay.' }, { status: 429, headers: { ...headers, 'Retry-After': delay } })
@@ -92,16 +92,6 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     if (fetchSite && fetchSite !== 'same-origin') return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
     return privateSpotify(request, config, [streamingScope], 'Spotify browser playback is temporarily unavailable.', async session => ({ accessToken: session.access }))
   }
-  if (action === 'devices') {
-    try {
-      const result = await checkSpotify(config, cookie)
-      if (!result) return NextResponse.json({ error: 'Spotify account is not connected' }, { status: 401, headers })
-      const devices = await spotifyDevices(result.session)
-      const response = NextResponse.json({ devices }, { headers })
-      if (result.refreshed) saveSpotify(response, config, result.session)
-      return response
-    } catch { return NextResponse.json({ error: 'Spotify devices are unavailable' }, { status: 502, headers }) }
-  }
   return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
 }
 
@@ -113,7 +103,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   if (action === 'disconnect') return clearSpotify(config, request.nextUrl.searchParams.get('mode') === 'recent' && recentIsEnabledForOrigin(request, config))
   const parsed = playback.safeParse(await request.json().catch(() => null))
   if (!parsed.success) return NextResponse.json({ error: 'Invalid selection or device.' }, { status: 400, headers })
-  return privateSpotify(request, config, [recentScope, playbackScope], 'Spotify playback is temporarily unavailable.', async session => {
+  return privateSpotify(request, config, [recentScope, playbackScope, streamingScope], 'Spotify playback is temporarily unavailable.', async session => {
     await spotifyPlaySelection(session, parsed.data.uris, parsed.data.deviceId)
     return { ok: true }
   })

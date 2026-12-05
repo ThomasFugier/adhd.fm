@@ -154,11 +154,6 @@ async function spotifyPlayer(session: Session, path: string, init?: RequestInit)
   return response
 }
 
-export async function spotifyDevices(session: Session) {
-  const response = await spotifyPlayer(session, 'devices')
-  return z.object({ devices: z.array(z.object({ id: z.string().nullable(), name: z.string(), is_active: z.boolean(), is_restricted: z.boolean() })) }).parse(await response.json()).devices
-}
-
 const recentTrackSchema = z.object({
   uri: z.string().regex(/^spotify:track:[A-Za-z0-9]{22}$/),
   name: z.string().min(1),

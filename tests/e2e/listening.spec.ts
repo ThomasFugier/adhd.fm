@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -56,18 +56,15 @@ test('recent stream uses the actual Spotify session to display the connection st
   await expect(page.getByRole('link', { name: 'Spotify connected', exact: true })).toBeVisible()
 })
 
-test('recent tracks use the global ADHD.FM player and stay in the same tab', async ({ page }) => {
-  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+async function mockSpotifyTab(page: Page) {
   await page.route('**/api/spotify/status', route => route.fulfill({
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
   }))
-  await page.route('**/api/spotify/recent', route => route.fulfill({
-    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
-  }))
   await page.route('**/api/spotify/play-recent', route => route.fulfill({ json: {} }))
-  await page.addInitScript(trackUri => {
+  await page.addInitScript(() => {
     class TestSpotifyPlayer {
       listeners = new Map<string, (payload: unknown) => void>()
+      track = { uri: '', name: '', artist: '' }
       paused = true
       addListener(event: string, listener: (payload: unknown) => void) { this.listeners.set(event, listener) }
       async connect() {
@@ -83,22 +80,35 @@ test('recent tracks use the global ADHD.FM player and stay in the same tab', asy
         this.listeners.get('player_state_changed')?.({
           position: 0, duration: 180_000, paused,
           track_window: {
-            current_track: { name: 'Recent track', uri: trackUri, artists: [{ name: 'An artist' }], album: { name: 'An album', images: [] } },
+            current_track: { name: this.track.name, uri: this.track.uri, artists: [{ name: this.track.artist }], album: { name: 'An album', images: [] } },
           },
         })
       }
       constructor() {
-        window.addEventListener('confirm-test-spotify-playback', () => this.updatePlayback(false))
+        window.addEventListener('confirm-test-spotify-playback', event => {
+          this.track = (event as CustomEvent<typeof this.track>).detail
+          this.updatePlayback(false)
+        })
       }
     }
     Object.assign(window, { Spotify: { Player: TestSpotifyPlayer } })
-  }, uri)
+  })
+  return (track: { uri: string; name: string; artist: string }) =>
+    page.evaluate(detail => window.dispatchEvent(new CustomEvent('confirm-test-spotify-playback', { detail })), track)
+}
 
+test('recent tracks use the global ADHD.FM player and stay in the same tab', async ({ page }) => {
+  const uri = 'spotify:track:0123456789ABCDEFGHIJKL'
+  const confirmPlayback = await mockSpotifyTab(page)
+  await page.route('**/api/spotify/recent', route => route.fulfill({
+    json: { tracks: [{ uri, title: 'Recent track', artist: 'An artist', url: 'https://open.spotify.com/track/0123456789ABCDEFGHIJKL' }] },
+  }))
   await page.goto('/recent')
+  await expect(page.getByText('Play on another device', { exact: true })).toHaveCount(0)
   const playbackRequest = page.waitForRequest('**/api/spotify/play-recent')
   await page.getByRole('button', { name: 'Play in the ADHD.FM player' }).click()
   expect((await playbackRequest).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri] })
-  await page.evaluate(() => window.dispatchEvent(new Event('confirm-test-spotify-playback')))
+  await confirmPlayback({ uri, name: 'Recent track', artist: 'An artist' })
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByText('Recent track', { exact: true })).toBeVisible()
   await expect(player.getByText('On demand', { exact: true })).toBeVisible()
@@ -114,6 +124,31 @@ test('recent tracks use the global ADHD.FM player and stay in the same tab', asy
   await player.getByRole('button', { name: 'Back to live' }).click()
   await expect(player.getByText('Live radio', { exact: true })).toBeVisible()
   await expect(player.getByRole('button', { name: 'Next track' })).toHaveCount(0)
+})
+
+test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {
+  const confirmPlayback = await mockSpotifyTab(page)
+  await page.goto('/magazine')
+  await page.getByRole('link', { name: /AC\/DC in Two Riffs/ }).click()
+  await expect(page.getByRole('heading', { name: 'AC/DC in Two Riffs' })).toBeVisible()
+  const player = page.getByRole('region', { name: 'Global player' })
+  for (const [title, id] of [
+    ['Highway to Hell', '2zYzyRzz6pRmhPzyfMEC8s'],
+    ['Back in Black', '08mG3Y1vljYA6bvDt4Wqkj'],
+  ]) {
+    const card = page.getByRole('region', { name: title, exact: true })
+    const uri = `spotify:track:${id}`
+    const request = page.waitForRequest('**/api/spotify/play-recent')
+    await card.getByRole('button', { name: `Play ${title}` }).click()
+    expect((await request).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri] })
+    await confirmPlayback({ uri, name: title, artist: 'AC/DC' })
+    await expect(player.getByText(title, { exact: true })).toBeVisible()
+    await expect(card.getByRole('button', { name: `Pause ${title}` })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Pause Back in Black' }).click()
+  await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeEnabled()
+  await expect(page).toHaveURL(/\/magazine\/acdc-two-riffs$/)
+  expect(page.context().pages()).toHaveLength(1)
 })
 
 test('a linked account without playback permission gets the Spotify playback consent flow', async ({ page }) => {

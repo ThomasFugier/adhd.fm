@@ -1,9 +1,10 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Play, Radio, Search } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Radio, Search } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
+import { spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
 import { identity, palettes } from '../lib/generative'
 import { Artwork, useStation } from './station'
@@ -117,6 +118,12 @@ function MagazineArtwork({ slug, animated = false }: { slug: string; animated?: 
 }
 
 function ArticlePage({ article, articles }: { article: Article; articles: Article[] }) {
+  const { spotifyAccount, enableSpotifyBrowser } = useStation()
+  const hasSpotifyTracks = article.blocks.some(block => block.type === 'embed' && spotifyItem(block.url)?.kind === 'track')
+  useEffect(() => {
+    if (hasSpotifyTracks && spotifyAccount.browserAuthorized) enableSpotifyBrowser()
+  }, [enableSpotifyBrowser, hasSpotifyTracks, spotifyAccount.browserAuthorized])
+
   const title = article.section === 'press' ? 'Press' : 'Magazine'
   const related = articles.filter(item => item.slug !== article.slug).sort((a, b) => b.tags.filter(tag => article.tags.includes(tag)).length - a.tags.filter(tag => article.tags.includes(tag)).length).slice(0, 3)
   return <article className={`page-wrap article-page ${article.section}-page`}>
@@ -150,7 +157,13 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
   if (type === 'video' && url) return <figure className="body-photo"><video src={url} controls preload="none" aria-label={title ?? 'Video'}><track kind="captions" /></video>{title && <figcaption>{title}</figcaption>}</figure>
   if (type === 'link' && url) return <p><a href={url} target="_blank" rel="noreferrer">{title || text || url} <ArrowUpRight size={14} /></a></p>
   if (type === 'artist') return <aside className="analysis"><p className="section-label">ARTIST</p><h2>{title || first?.artist}</h2>{text && <p>{text}</p>}</aside>
-  if (type === 'embed') return <aside className="analysis">{title && <h2>{title}</h2>}<p>Audio unavailable</p></aside>
+  if (type === 'embed') {
+    const spotify = spotifyItem(url)
+    if (spotify?.kind === 'track') {
+      return <ArticleSpotifyTrack id={spotify.id} title={title || 'Spotify track'} artist={text || ''} />
+    }
+    return <aside className="analysis">{title && <h2>{title}</h2>}<p>Audio unavailable</p></aside>
+  }
   if (type === 'analysis' || type === 'timestamp') {
     const listeningPoint = type === 'timestamp'
     return <aside className="analysis">
@@ -170,4 +183,44 @@ function ArticleBlock({ block, context }: { block: Block; context: string }) {
     <div><p className="section-label">{label}</p><strong>{title || (mode === 'ALBUM' ? first.album : first.title)}</strong><p>{mode === 'PLAYLIST' ? `${tracks.length} tracks` : first.artist}</p></div>
     {playable.length ? <button className="player-play" type="button" aria-label={playLabel} onClick={() => playSelection(playable, mode, title || context)}><Play size={19} fill="currentColor" /></button> : <span className="section-label">Audio unavailable</span>}
   </div>
+}
+
+function ArticleSpotifyTrack({ id, title, artist }: { id: string; title: string; artist: string }) {
+  const { spotifyAccount, spotifyBrowser, enableSpotifyBrowser, playSpotifyHere, toggleSpotify } = useStation()
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  const url = `https://open.spotify.com/track/${id}`
+  const selected = spotifyBrowser.state?.url === url
+  const playing = selected && !spotifyBrowser.state?.paused
+  const ready = Boolean(spotifyBrowser.deviceId)
+
+  async function play() {
+    setError('')
+    if (selected) return toggleSpotify()
+    if (!ready) return enableSpotifyBrowser()
+    setStarting(true)
+    try {
+      await playSpotifyHere([{ uri: `spotify:track:${id}`, url, title, artist }])
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Spotify playback is unavailable.')
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return <section className="listening-block article-spotify-track" aria-label={title}>
+    <div>
+      <a className="section-label" href={url} target="_blank" rel="noreferrer">Spotify <ArrowUpRight size={12} /></a>
+      <strong>{title}</strong>
+      {artist && <p>{artist}</p>}
+    </div>
+    {!spotifyAccount.checked ? <span className="section-label">Checking Spotify…</span>
+      : !spotifyAccount.recentEnabled ? <span className="section-label">Spotify unavailable</span>
+      : !spotifyAccount.browserAuthorized ? <Link className="outline-button" href="/recent">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</Link>
+      : <button type="button" className="player-play" disabled={starting || spotifyBrowser.status === 'connecting'} onClick={play}
+          aria-label={starting ? `Starting ${title}` : spotifyBrowser.status === 'connecting' ? 'Preparing the ADHD.FM player' : !ready ? 'Enable the ADHD.FM player' : `${playing ? 'Pause' : 'Play'} ${title}`}>
+          {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+        </button>}
+    {(error || spotifyBrowser.error) && <p className="article-spotify-message" role="status">{error || spotifyBrowser.error}</p>}
+  </section>
 }

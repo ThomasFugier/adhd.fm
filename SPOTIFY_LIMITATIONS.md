@@ -6,13 +6,13 @@ La programmation linéaire s’appuie sur la file JSON et joue les enregistremen
 
 ## Écoute éditoriale
 
-Les articles jouent les fichiers audio configurés dans le lecteur global ADHD.FM. Les blocs contenant uniquement une référence Spotify affichent « Audio unavailable ». L’écoute Spotify privée se lance depuis **Recent stream** et aucun fichier audio Spotify ni métadonnée récupérée via Spotify n’est archivé par l’application.
+Les articles jouent les fichiers audio configurés dans le lecteur global ADHD.FM. Un bloc avec un lien Spotify vers un morceau peut aussi le lancer dans ce lecteur avec un compte Spotify Premium autorisé. Aucun fichier audio Spotify ni métadonnée récupérée via Spotify n’est archivé par l’application.
 
 ## Connexion facultative
 
 Déclarez l’URI exacte `SPOTIFY_REDIRECT_URI` dans le tableau de bord Spotify, avec HTTPS ou une adresse IP loopback en HTTP pour la mise au point. Renseignez `SPOTIFY_CLIENT_ID` et une valeur aléatoire `SPOTIFY_SESSION_SECRET` d’au moins 32 caractères. Utilisez la même origine pour le site et le callback.
 
-PKCE, état temporaire, jetons chiffrés, rafraîchissement et lecture des périphériques sont prévus côté serveur. Le scope actuel `user-read-playback-state` permet la consultation de périphériques. La connexion ne transfère aucune lecture à Spotify. Le transport SDK ou Connect interactif doit être configuré et testé avant activation. Aucune connexion Spotify avec un compte réel n’a été vérifiée pour ce MVP. [OAuth PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk/tutorials/getting-started)
+PKCE, état temporaire, jetons chiffrés et rafraîchissement sont gérés côté serveur. Le lecteur envoie chaque demande de lecture au `device_id` fourni par le SDK dans l’onglet. Une première connexion à Spotify est requise pour tester la lecture réelle. [OAuth PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow), [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk/tutorials/getting-started)
 
 Le SDK nécessite un compte Premium. Spotify applique un accès restreint en Development Mode, avec un propriétaire Premium et jusqu’à cinq utilisateurs authentifiés par application. Le quota étendu requiert une demande approuvée. Consulter les conditions en vigueur avant une ouverture publique. [Spotify Quota Modes](https://developer.spotify.com/documentation/web-api/concepts/quota-modes), [Web API quota updates](https://developer.spotify.com/blog/2026-07-23-web-api-quota-updates)
 
@@ -20,7 +20,7 @@ Le SDK nécessite un compte Premium. Spotify applique un accès restreint en Dev
 
 `SPOTIFY_RECENT_MODE=true` active la sélection privée sur l’origine exacte de son callback Spotify. Reliez le compte autorisé depuis **Recent stream** et reconnectez-le si vous l’aviez associé avant l’ajout de la lecture dans le navigateur. Ce mode demande `user-read-recently-played`, `user-read-playback-state`, `user-modify-playback-state` et `streaming`. Le Web Playback SDK fait de l’onglet un appareil Spotify Connect. Il reçoit uniquement le jeton d’accès de la session connectée. Le jeton de rafraîchissement reste côté serveur dans le cookie chiffré. La lecture demande Spotify Premium. [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk/reference), [Permissions Spotify](https://developer.spotify.com/documentation/web-api/concepts/scopes)
 
-La page indique l’état de la connexion Spotify et les permissions requises. Une fois connecté, le navigateur mélange l’historique Spotify pour produire la sélection. Le suivi se suspend quand l’onglet est masqué, respecte les délais `Retry-After` et s’arrête quand on quitte ce mode. Les écoutes ne sont pas enregistrées et n’alimentent pas la grille publique. La lecture se lance par un clic explicite dans le lecteur global ADHD.FM ou sur un appareil choisi. Le retour au direct déconnecte le lecteur Spotify de l’onglet. [Conditions de la plateforme Spotify](https://developer.spotify.com/terms), [Limites de l’API](https://developer.spotify.com/documentation/web-api/concepts/rate-limits)
+La page indique l’état de la connexion Spotify et les permissions requises. Une fois connecté, le navigateur mélange l’historique Spotify pour produire la sélection. Le suivi se suspend quand l’onglet est masqué, respecte les délais `Retry-After` et s’arrête quand on quitte ce mode. Les écoutes ne sont pas enregistrées et n’alimentent pas la grille publique. La lecture se lance par un clic explicite dans le lecteur global ADHD.FM. Le retour au direct déconnecte le lecteur Spotify de l’onglet. [Conditions de la plateforme Spotify](https://developer.spotify.com/terms), [Limites de l’API](https://developer.spotify.com/documentation/web-api/concepts/rate-limits)
 
 ### Vercel
 

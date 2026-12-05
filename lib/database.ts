@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { demoContent, type Article, type Block, type Content, type Show, type Slot, type Track } from './content';
+import { acdcListeningArticle, demoContent, type Article, type Block, type Content, type Show, type Slot, type Track } from './content';
 
 export type StudioRole = 'admin' | 'editor' | 'journalist' | 'scheduler';
 export type StudioUser = { username: string; role: StudioRole };
@@ -90,17 +90,22 @@ function database() {
       );
     `);
     transaction(db, () => {
-      if (db.prepare("SELECT value FROM settings WHERE key = 'demo_english_v1'").get()) return;
-      if (db.prepare("SELECT value FROM settings WHERE key = 'anchor'").get()) {
-        migrateEnglishDemo(db);
-      } else {
-        db.prepare("INSERT INTO settings (key, value) VALUES ('anchor', ?)").run(String(demoContent.anchor));
-        for (const track of demoContent.tracks) saveTrackRow(db, track);
-        for (const show of demoContent.shows) saveShowRow(db, show);
-        saveSlots(db, demoContent.slots);
-        for (const article of demoContent.articles) saveArticleRows(db, article);
+      if (!db.prepare("SELECT value FROM settings WHERE key = 'demo_english_v1'").get()) {
+        if (db.prepare("SELECT value FROM settings WHERE key = 'anchor'").get()) {
+          migrateEnglishDemo(db);
+        } else {
+          db.prepare("INSERT INTO settings (key, value) VALUES ('anchor', ?)").run(String(demoContent.anchor));
+          for (const track of demoContent.tracks) saveTrackRow(db, track);
+          for (const show of demoContent.shows) saveShowRow(db, show);
+          saveSlots(db, demoContent.slots);
+          for (const article of demoContent.articles) saveArticleRows(db, article);
+        }
+        db.exec("INSERT INTO settings (key, value) VALUES ('demo_english_v1', 'applied')");
       }
-      db.exec("INSERT INTO settings (key, value) VALUES ('demo_english_v1', 'applied')");
+      if (!db.prepare("SELECT value FROM settings WHERE key = 'acdc_article_v1'").get()) {
+        if (!db.prepare('SELECT slug FROM articles WHERE slug = ?').get(acdcListeningArticle.slug)) saveArticleRows(db, acdcListeningArticle);
+        db.exec("INSERT INTO settings (key, value) VALUES ('acdc_article_v1', 'applied')");
+      }
     });
     connection = db;
     return db;

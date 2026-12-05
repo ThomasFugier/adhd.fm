@@ -19,12 +19,12 @@ function get(action: string, search = '', cookie = '', siteOrigin = origin) {
   })
 }
 
-function play(cookie: string, from = origin, uris = [uri], siteOrigin = origin) {
+function play(cookie: string, from = origin, uris = [uri], siteOrigin = origin, deviceId: string | null = 'browser-device') {
   const host = new URL(siteOrigin).host
   return POST(new NextRequest(`${siteOrigin}/api/spotify/play-recent`, {
     method: 'POST',
     headers: { cookie, host, origin: from, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ uris, deviceId: 'target-device' }),
+    body: JSON.stringify({ uris, ...(deviceId === null ? {} : { deviceId }) }),
   }), { params: Promise.resolve({ action: 'play-recent' }) })
 }
 
@@ -170,18 +170,21 @@ describe('Mode récent privé', () => {
     }))
   })
 
-  it('réserve la lecture à un clic autorisé depuis l’origine et vers l’appareil choisi', async () => {
+  it('requires browser playback permission and an explicit device ID', async () => {
     const base = await connect('user-read-playback-state')
     expect((await play(base)).status).toBe(403)
+    const withoutStreaming = await connect(connectScopes)
+    expect((await play(withoutStreaming)).status).toBe(403)
     const session = await connect()
     transport.mockClear()
     expect((await play(session, 'https://radio.example')).status).toBe(403)
     expect((await play(session, origin, [uri, uri])).status).toBe(400)
+    expect((await play(session, origin, [uri], origin, null)).status).toBe(400)
     expect(transport).not.toHaveBeenCalled()
     transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
     expect(await (await play(session)).json()).toEqual({ ok: true })
     expect(transport).toHaveBeenCalledExactlyOnceWith(
-      'https://api.spotify.com/v1/me/player/play?device_id=target-device',
+      'https://api.spotify.com/v1/me/player/play?device_id=browser-device',
       expect.objectContaining({ method: 'PUT', body: JSON.stringify({ uris: [uri] }) }),
     )
   })

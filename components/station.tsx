@@ -22,15 +22,14 @@ type StationValue = {
   mode: PlaybackMode | 'SPOTIFY'
   current?: Track
   returnLive: () => void
-  stop: () => void
   playSelection: (tracks: Track[], mode: PlaybackMode, context: string, position?: number) => void
-  spotifyBrowser: Pick<ReturnType<typeof useSpotifyWebPlayer>, 'status' | 'deviceId' | 'error'>
+  spotifyBrowser: Pick<ReturnType<typeof useSpotifyWebPlayer>, 'status' | 'deviceId' | 'error' | 'state'>
   spotifyAccount: SpotifyAccount
   markSpotifyDisconnected: () => void
   enableSpotifyBrowser: () => void
   playSpotifyHere: (selection: RecentTrack[]) => Promise<void>
+  toggleSpotify: () => void
 }
-type SpotifyDevice = { id: string | null; name: string; is_active: boolean; is_restricted: boolean }
 const StationContext = createContext<StationValue | null>(null)
 
 export function useStation() {
@@ -54,7 +53,6 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   const [dialog, setDialog] = useState<'spotify' | 'queue' | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [account, setAccount] = useState<SpotifyAccount>({ checked: false, configured: false, connected: false, recentEnabled: false, browserAuthorized: false })
-  const [devices, setDevices] = useState<{ items?: SpotifyDevice[]; message?: string }>({})
   const modal = useRef<HTMLDialogElement>(null)
   const provider = useRef<RecordedPlaybackProvider | null>(null)
   const sourceKey = useRef('')
@@ -100,20 +98,8 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     spotifyRequest.current++
     disconnectSpotify()
     setSpotifyQueue(null)
-    setDevices({})
     setAccount(account => ({ ...account, connected: false, browserAuthorized: false }))
   }, [disconnectSpotify])
-
-  const loadDevices = async () => {
-    setDevices({ message: 'Finding devices…' })
-    try {
-      const response = await fetch('/api/spotify/devices')
-      if (response.status === 401) markSpotifyDisconnected()
-      if (!response.ok) throw new Error('Spotify is unavailable')
-      const { devices } = await response.json() as { devices: SpotifyDevice[] }
-      setDevices({ items: devices })
-    } catch { setDevices({ message: 'Spotify devices are unavailable.' }) }
-  }
 
   useEffect(() => {
     if (dialog && !modal.current?.open) modal.current?.showModal()
@@ -145,11 +131,6 @@ export function Station({ content, entries, fallback, initialTime, children }: {
     spotifyRequest.current++
     if (spotify.status !== 'idle') spotify.disconnect()
     if (spotifyQueue) setSpotifyQueue(null)
-  }
-
-  const stop = () => {
-    leaveSpotify()
-    stopLocal()
   }
 
   const { connect: connectSpotify } = spotify
@@ -214,7 +195,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
 
   const toggle = () => {
     if (isLive) return
-    if (playback.started !== null && !provider.current?.hasEnded) return stop()
+    if (playback.started !== null && !provider.current?.hasEnded) return stopLocal()
     if (!track) return
     leaveSpotify()
     const time = Date.now()
@@ -302,7 +283,7 @@ export function Station({ content, entries, fallback, initialTime, children }: {
   }
   const value: StationValue = {
     content, now, radio, playing: active, mode: spotifyMode ? 'SPOTIFY' : playback.mode, current: spotifyMode ? undefined : track,
-    returnLive, stop, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere,
+    returnLive, playSelection, spotifyBrowser: spotify, spotifyAccount: account, markSpotifyDisconnected, enableSpotifyBrowser, playSpotifyHere, toggleSpotify: toggleCurrent,
   }
   return <StationContext.Provider value={value}>
     <a className="skip-link" href="#main" inert={expanded}>Skip to content</a>
@@ -373,12 +354,9 @@ export function Station({ content, entries, fallback, initialTime, children }: {
               <button className="solid-button" type="submit">{account.recentEnabled && account.connected ? 'Reconnect for playback' : 'Link my account'}</button>
             </form>
           )}
-          {account.connected ? <>
-            <button type="button" className="outline-button" onClick={loadDevices}>Show Spotify devices</button>
-            {devices.message && <p role="status">{devices.message}</p>}
-            {devices.items && (devices.items.length ? <ul className="queue-list">{devices.items.map((device, index) => <li key={device.id ?? index}><strong>{device.name}</strong><span>{device.is_restricted ? 'Restricted' : device.is_active ? 'Active' : 'Available'}</span></li>)}</ul> : <p>No Spotify Connect devices found.</p>)}
+          {account.connected ? (
             <form action="/api/spotify/disconnect" method="post"><button className="solid-button" type="submit">Disconnect Spotify</button></form>
-          </> : !account.configured && <p className="muted">Account linking is unavailable in this configuration.</p>}
+          ) : !account.configured && <p className="muted">Account linking is unavailable in this configuration.</p>}
         </> : <>
           <h2 id="modal-heading">{live ? 'Broadcast schedule' : 'Play queue'}</h2>
           <p className="mono">{spotifyMode ? 'SPOTIFY · BROWSER PLAYBACK' : isLive ? (track ? 'RADIO · LIVE' : 'RADIO · OFF AIR') : `${playback.mode} · ${playback.context}`}</p>

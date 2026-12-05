@@ -83,3 +83,20 @@ export const demoContent: Content = {
   slots: tracks.map((track, i) => ({ trackId: track.id, showId: shows[Math.floor(i / 2)].id })),
   anchor: Date.UTC(2026, 0, 1),
 }
+
+export const acdcListeningArticle: Article = {
+  slug: 'acdc-two-riffs', section: 'magazine', title: 'AC/DC in Two Riffs', category: 'Listening guide',
+  author: stationName, date: '2026-12-05',
+  description: 'Two title tracks, two singers, and a year that changed AC/DC.',
+  art: desk, tags: ['AC/DC', 'Hard rock'], blocks: [
+    { type: 'text', text: 'A year separates Highway to Hell (1979) and Back in Black (1980). Heard side by side, the two title tracks make it easy to hear what AC/DC carried across that year: guitar riffs you can sing back and a rhythm section that leaves them room.' },
+    { type: 'heading', title: 'Highway to Hell' },
+    { type: 'text', text: 'Listen to the space between the opening chords. That little gap gives the guitar its swagger before the drums settle in. Bon Scott sounds relaxed even when the chorus goes full throttle, as though he already knows everyone will sing along.' },
+    { type: 'embed', title: 'Highway to Hell', text: 'AC/DC', url: 'https://open.spotify.com/track/2zYzyRzz6pRmhPzyfMEC8s' },
+    { type: 'heading', title: 'Back in Black' },
+    { type: 'text', text: 'After Scott’s death, Brian Johnson took over on vocals. On Back in Black, hear how the clipped opening chords leave a gap for the little guitar run. Johnson’s higher rasp comes in against that same space. The riff and the voice sound like they’re trading lines.' },
+    { type: 'embed', title: 'Back in Black', text: 'AC/DC', url: 'https://open.spotify.com/track/08mG3Y1vljYA6bvDt4Wqkj' },
+    { type: 'link', title: 'Highway to Hell · AC/DC’s official discography', url: 'https://www.acdc.com/music/highway-to-hell/' },
+    { type: 'link', title: 'Back in Black · AC/DC’s official release notes', url: 'https://www.acdc.com/on-this-day-1980-5/' },
+  ],
+}
