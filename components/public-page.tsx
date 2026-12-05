@@ -1,12 +1,12 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { ArrowLeft, ArrowUpRight, CalendarDays, Headphones, Play, Radio, Search, X } from 'lucide-react'
+import { ArrowLeft, ArrowUpRight, Headphones, Play, Radio, Search } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
 import { spectrumEdges, spotifyItem } from '../lib/playback'
 import { broadcastTime, formatDuration } from '../lib/radio'
-import { scheduledSpotifySource } from '../lib/radio-queue'
+import { radioPlaylistUrl } from '../lib/radio-playlist'
 import { identity, palettes } from '../lib/generative'
 import { Artwork, useStation } from './station'
 import { GraphicArtwork } from './graphic-artwork'
@@ -23,11 +23,8 @@ export function PublicPage({ section, articles = [], article, oauthResult }: { s
 }
 
 function RadioPage() {
-  const { radio, playing, visualPlaying, readSpectrum, followingSchedule, content, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinScheduledListening } = useStation()
-  const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
-  const [joining, setJoining] = useState(false)
+  const { radioTrack, radioTitle, startingRadio, playing, visualPlaying, readSpectrum, now, spotifyAccount, spotifyBrowser, enableSpotifyBrowser, joinRadio } = useStation()
   const [joinError, setJoinError] = useState('')
-  const schedule = useRef<HTMLDialogElement>(null)
   const meters = useRef<HTMLDivElement>(null)
   const sampleMotion = useCallback(() => {
     const levels = readSpectrum()
@@ -45,33 +42,20 @@ function RadioPage() {
     const signal = levels.reduce((sum, level) => sum + level, 0) / levels.length
     return bass * 0.7 + signal * 0.3
   }, [readSpectrum])
-  const live = Boolean(radio?.current.track.audioUrl)
-  const scheduled = !live && Boolean(spotifyAccount.recentEnabled && radio && scheduledSpotifySource(radio.current))
-  const current = live || scheduled ? radio?.current : undefined
-  const showId = current?.show.id
-  const graphic = useMemo(() => {
-    if (!showId || showId === 'fallback') {
-      return { ...identity('hors-onde-direct', 'oscillation'), palette: palettes.find(palette => palette.id === 'lime') ?? palettes[0], density: 0.7, complexity: 0.68, speed: 0.42 }
-    }
-    return identity(`hors-onde-direct/${showId}`, 'oscillation')
-  }, [showId])
-  const listeningLive = followingSchedule && playing
-  const hasSource = (entry: NonNullable<typeof radio>['current']) => entry.track.audioUrl || (spotifyAccount.recentEnabled && scheduledSpotifySource(entry))
-  const next = radio?.next.filter(hasSource) ?? []
-  const entries = tab === 'last' ? radio?.last.filter(hasSource) ?? [] : next
-  const shows = (current ? [current, ...next] : next).filter((entry, index, list) => index === 0 || entry.show.id !== list[index - 1].show.id)
+  const graphic = useMemo(() => ({
+    ...identity('hors-onde-direct', 'oscillation'), palette: palettes[0], density: 0.7, complexity: 0.68, speed: 0.42,
+  }), [])
+  const listeningLive = Boolean(radioTrack && playing)
 
   async function join() {
     setJoinError('')
-    setJoining(true)
-    try { await joinScheduledListening() }
+    try { await joinRadio() }
     catch (error) { setJoinError(error instanceof Error ? error.message : 'Unable to join listening in this tab.') }
-    finally { setJoining(false) }
   }
 
   useEffect(() => {
-    if (scheduled && spotifyAccount.browserAuthorized) enableSpotifyBrowser()
-  }, [enableSpotifyBrowser, scheduled, spotifyAccount.browserAuthorized])
+    if (spotifyAccount.browserAuthorized) enableSpotifyBrowser()
+  }, [enableSpotifyBrowser, spotifyAccount.browserAuthorized])
 
   return <div className="radio-page page-wrap">
     <div key={visualPlaying ? 'signal' : 'idle'} ref={meters} className="radio-meters" data-active={visualPlaying} aria-hidden="true">
@@ -81,62 +65,44 @@ function RadioPage() {
     </div>
     <div className="radio-heading">
       <div><p className="section-label"><span className="label-mark" /> INDEPENDENT RADIO</p><h1>Radio<span>.</span></h1></div>
-      <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span><button type="button" aria-haspopup="dialog" onClick={() => schedule.current?.showModal()}><CalendarDays size={14} />Schedule</button></div>
+      <div className="radio-time"><span className="clock mono">{timeOf(now)} <span>PARIS</span></span></div>
     </div>
     <div className="radio-stage">
-      <div className="on-air-bar"><span className="air-signal"><span className={current ? 'signal-dot' : 'signal-dot offline'} /> {live ? 'ON AIR' : scheduled ? 'SCHEDULED LISTENING' : 'OFF AIR'}</span>{next[0] && <span className="air-upcoming"><span className="mono">UP NEXT</span> {next[0].track.title}</span>}</div>
+      <div className="on-air-bar"><span className="air-signal"><span className={listeningLive ? 'signal-dot' : 'signal-dot offline'} /> {listeningLive ? 'ON AIR' : 'OFF AIR'}</span></div>
       <div className="stage-grid">
         <figure className="radio-art">
           <GraphicArtwork config={graphic} animated={visualPlaying} sampleMotion={sampleMotion} />
-          {current && <Artwork className="radio-cover-inset" src={current.track.art} alt={current.show.id === 'fallback' ? `${stationName} artwork for the AC/DC backup` : `Cover art for ${current.track.album}`} />}
+          {radioTrack?.art && <Artwork className="radio-cover-inset" src={radioTrack.art} alt="" />}
         </figure>
         <div className="stage-info">
           <div className="stage-song">
-            <p className="section-label stage-label">{live ? 'NOW PLAYING' : scheduled ? 'ON THE SCHEDULE' : 'LIVE RADIO'}</p>
-            <h2>{current?.track.title ?? 'No live broadcast'}</h2>
-            <p className="stage-artist">{current?.track.artist ?? stationName}</p>
-            {current && <p className="stage-album">{current.track.album}<span> · </span>{current.track.label ?? current.track.genre}</p>}
+            <p className="section-label stage-label">{listeningLive ? 'NOW PLAYING' : 'PLAYLIST RADIO'}</p>
+            <h2>{spotifyAccount.recentEnabled ? radioTrack?.title ?? radioTitle : 'No live broadcast'}</h2>
+            <p className="stage-artist">{radioTrack?.artist ?? stationName}</p>
+            {radioTrack?.album && <p className="stage-album">{radioTrack.album}</p>}
           </div>
           <div className="stage-controls">
-            {current && <div className="stage-progress"><progress value={radio?.position ?? 0} max={current.track.duration} aria-label={live ? 'On-air track progress' : 'Scheduled track position'} /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current.track.duration)}</time></div></div>}
             <div className="stage-actions">
-              {current && (scheduled && !spotifyAccount.browserAuthorized
+              {spotifyAccount.recentEnabled && (!spotifyAccount.browserAuthorized
                 ? <form action="/api/spotify/connect" method="get">
                     <input type="hidden" name="mode" value="recent" />
                     <input type="hidden" name="returnTo" value="/" />
                     <button className="solid-button listen-button" type="submit">{spotifyAccount.connected ? 'Finish Spotify setup' : 'Connect Spotify'}</button>
                   </form>
                 : listeningLive ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
-                  : <button className="solid-button listen-button" type="button" disabled={joining || (scheduled && spotifyBrowser.status === 'connecting')} onClick={join}>
+                  : <button className="solid-button listen-button" type="button" disabled={startingRadio || spotifyBrowser.status === 'connecting'} onClick={join}>
                       <Radio size={17} />Listen to radio
                     </button>)}
             </div>
-            {scheduled && (joinError || spotifyBrowser.error) && <p className="schedule-listening-error" role="status">{joinError || spotifyBrowser.error}</p>}
+            {(joinError || spotifyBrowser.error) && <p className="radio-listening-error" role="status">{joinError || spotifyBrowser.error}</p>}
           </div>
         </div>
       </div>
       <div className="show-strip">
-        <div className="show-names"><span className="mono show-label">{current ? 'CURRENT SHOW' : 'RADIO SCHEDULE'}</span><strong>{current?.show.title ?? 'Upcoming shows'}</strong>{current && <span className="show-host">with {current.show.host}</span>}</div>
-        {current && <p>{current.show.description}</p>}
+        <div className="show-names"><span className="mono show-label">SOURCE</span><a href={radioPlaylistUrl}>ADHD.FM playlist on Spotify <ArrowUpRight size={13} /></a></div>
         <TowerMark className="show-icon" />
       </div>
     </div>
-    <dialog ref={schedule} className="station-modal radio-schedule" aria-labelledby="radio-schedule-heading">
-      <header className="schedule-heading">
-        <h2 id="radio-schedule-heading">Radio schedule</h2>
-        <form method="dialog"><button type="submit" className="icon-button" aria-label="Close schedule"><X size={20} /></button></form>
-      </header>
-      <div className="antenna-tabs">
-        <button type="button" aria-pressed={tab === 'next'} onClick={() => setTab('next')}>Up next</button>
-        <button type="button" aria-pressed={tab === 'last'} onClick={() => setTab('last')}>History</button>
-        <button type="button" aria-pressed={tab === 'program'} onClick={() => setTab('program')}>Shows</button>
-      </div>
-      <div className="schedule" key={tab} tabIndex={0} role="region" aria-label="Schedule entries">
-        {tab === 'program'
-          ? (shows.length ? shows.map(item => <div className="broadcast-row" key={item.start}><time>{item === current ? 'On air' : timeOf(item.start)}</time><div><strong>{item.show.title}</strong><span>{item.show.description}</span></div><span className="row-show">{item.show.host}</span></div>) : content.shows.map(show => <div className="broadcast-row" key={show.id}><div /><div><strong>{show.title}</strong><span>{show.description}</span></div><span className="row-show">{show.host}</span></div>))
-          : entries.length ? entries.map((item, index) => <div className="broadcast-row" key={item.start}><time>{timeOf(item.start)}</time><div className="row-track"><Artwork src={item.track.art} /><div><strong>{item.track.title}</strong><span>{item.track.artist}</span></div></div><span className="row-show">{tab === 'next' && index === 0 ? 'Next track' : item.show.title}</span></div>) : <p className="empty-caption">{tab === 'last' ? 'No recent broadcasts.' : 'No upcoming broadcasts.'}</p>}
-      </div>
-    </dialog>
   </div>
 }
 

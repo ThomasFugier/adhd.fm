@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { radioPlaylistUrl, resolveRadioPlaylist } from '../../lib/radio-playlist'
 
 test('radio and magazine show when audio is unavailable', async ({ page }) => {
   await page.goto('/')
@@ -61,6 +61,11 @@ async function mockSpotifyTab(page: Page) {
     json: { configured: true, connected: true, recentEnabled: true, browserAuthorized: true },
   }))
   await page.route('**/api/spotify/play-recent', route => route.fulfill({ json: {} }))
+  await page.route('**/api/spotify/play-radio', async route => {
+    const time = await page.evaluate(() => Date.now())
+    const slot = resolveRadioPlaylist(time)
+    await route.fulfill({ json: { uri: slot.track.uri, start: slot.start, serverTime: time } })
+  })
   await page.addInitScript(() => {
     class TestSpotifyPlayer {
       listeners = new Map<string, (payload: unknown) => void>()
@@ -164,24 +169,24 @@ test('a Spotify SDK connection without a ready event times out and can be retrie
   await expect(page.getByRole('region', { name: 'Global player' }).getByRole('button', { name: 'Play recent tracks' })).toBeEnabled()
 })
 
-test('radio joins the current offset, follows boundaries and yields to article playback', async ({ page }) => {
+test('radio joins the shared playlist clock and yields to article playback', async ({ page }) => {
   const confirmPlayback = await mockSpotifyTab(page)
+  const { track } = resolveRadioPlaylist(0)
   await page.clock.setFixedTime(new Date(35_500))
   const playbackRequests: unknown[] = []
   page.on('request', request => {
-    if (request.url().endsWith('/api/spotify/play-recent')) playbackRequests.push(request.postDataJSON())
+    if (/\/api\/spotify\/play-(recent|radio)$/.test(request.url())) playbackRequests.push(request.postDataJSON())
   })
   await page.goto('/')
   const join = page.getByRole('button', { name: 'Listen to radio' })
   await expect(join).toBeEnabled()
   expect(playbackRequests).toHaveLength(0)
-  const first = page.waitForRequest('**/api/spotify/play-recent')
+  const first = page.waitForRequest('**/api/spotify/play-radio')
   await join.click()
-  const expected = { deviceId: 'adhd-fm-tab', album: { uri: 'spotify:album:10v912xgTZbjAtYfyKWJCS', index: 0 }, positionMs: 35_500 }
+  const expected = { deviceId: 'adhd-fm-tab' }
   expect((await first).postDataJSON()).toEqual(expected)
 
-  const confirmHighway = () => confirmPlayback({ uri: 'spotify:track:2zYzyRzz6pRmhPzyfMEC8s', name: 'Highway to Hell', artist: 'AC/DC' })
-  await confirmHighway()
+  await confirmPlayback({ uri: track.uri, name: track.title, artist: 'Test artist' })
   const player = page.getByRole('region', { name: 'Global player' })
   await expect(player.getByRole('status')).toHaveText('Listening live')
   const meters = page.locator('.radio-meters')
@@ -197,11 +202,10 @@ test('radio joins the current offset, follows boundaries and yields to article p
   expect(await waves.evaluate(canvas => (canvas as HTMLCanvasElement).toDataURL())).toBe(still)
   await expect(player.getByRole('button', { name: /Pause|Next track/ })).toHaveCount(0)
 
-  const next = page.waitForRequest('**/api/spotify/play-recent')
-  await page.clock.setFixedTime(new Date(208_400))
-  expect((await next).postDataJSON()).toEqual({ ...expected, album: { ...expected.album, index: 1 }, positionMs: 400 })
-  await confirmPlayback({ uri: 'spotify:track:7pV79YlxMmITXDiQ5OKX33', name: 'Girls Got Rhythm', artist: 'AC/DC' })
-  await expect(player.getByText('Girls Got Rhythm', { exact: true })).toBeVisible()
+  const next = page.waitForRequest('**/api/spotify/play-radio')
+  await page.clock.setFixedTime(new Date(track.durationMs + 400))
+  expect((await next).postDataJSON()).toEqual(expected)
+  await expect(player.getByRole('status')).toHaveText('Listening live')
   await page.getByRole('link', { name: 'Magazine', exact: true }).click()
   await page.getByRole('link', { name: /AC\/DC in Two Riffs/ }).click()
   const articlePlay = page.waitForRequest('**/api/spotify/play-recent')
@@ -209,41 +213,15 @@ test('radio joins the current offset, follows boundaries and yields to article p
   expect((await articlePlay).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: ['spotify:track:08mG3Y1vljYA6bvDt4Wqkj'] })
   await confirmPlayback({ uri: 'spotify:track:08mG3Y1vljYA6bvDt4Wqkj', name: 'Back in Black', artist: 'AC/DC' })
   await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
-  await page.clock.setFixedTime(new Date(411_800))
+  await page.clock.setFixedTime(new Date(track.durationMs * 2 + 800))
   await page.getByRole('link', { name: 'ADHD.FM home' }).click()
-  await expect(page.getByRole('heading', { name: 'Walk All Over You' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: track.title })).toBeVisible()
   await expect(join).toBeEnabled()
   expect(playbackRequests).toHaveLength(3)
 
-  const rejoin = page.waitForRequest('**/api/spotify/play-recent')
+  const rejoin = page.waitForRequest('**/api/spotify/play-radio')
   await join.click()
-  expect((await rejoin).postDataJSON()).toEqual({ ...expected, album: { ...expected.album, index: 2 }, positionMs: 800 })
-})
-
-test('radio starts a Spotify slot from the JSON schedule at the elapsed time', async ({ page }) => {
-  test.skip(Boolean(process.env.RADIO_TEST_URL), 'This test uses the isolated queue of the local test server.')
-  const dir = '.radio-data/playwright-queue'
-  mkdirSync(dir, { recursive: true })
-  const file = join(dir, `e2e-${randomUUID()}.json`)
-  const startsAt = new Date('2031-02-14T16:00:00+01:00')
-  const uri = 'spotify:track:2zYzyRzz6pRmhPzyfMEC8s'
-  writeFileSync(file, JSON.stringify({
-    startsAt: startsAt.toISOString(),
-    items: [{ trackId: 'marea', showId: 'derive', spotifyUri: uri }],
-  }))
-  try {
-    const confirmPlayback = await mockSpotifyTab(page)
-    await page.clock.setFixedTime(new Date(startsAt.getTime() + 60_000))
-    await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Beneath the Surface' })).toBeVisible()
-    const request = page.waitForRequest('**/api/spotify/play-recent')
-    await page.getByRole('button', { name: 'Listen to radio' }).click()
-    expect((await request).postDataJSON()).toEqual({ deviceId: 'adhd-fm-tab', uris: [uri], positionMs: 60_000 })
-    await confirmPlayback({ uri, name: 'Highway to Hell', artist: 'AC/DC' })
-    await expect(page.getByRole('region', { name: 'Global player' }).getByRole('status')).toHaveText('Listening live')
-  } finally {
-    rmSync(file, { force: true })
-  }
+  expect((await rejoin).postDataJSON()).toEqual(expected)
 })
 
 test('the AC/DC article plays either song in the shared player while the article stays open', async ({ page }) => {
@@ -354,17 +332,8 @@ for (const [width, height] of [[320, 480], [390, 844], [667, 375], [800, 900], [
       await page.getByRole('button', { name: 'Collapse player' }).click()
       await expect(page.getByRole('slider', { name: 'Volume' })).toBeHidden()
     }
-    const scheduleButton = page.getByRole('button', { name: 'Schedule', exact: true })
-    await scheduleButton.click()
-    const schedule = page.getByRole('dialog', { name: 'Radio schedule' })
-    await expect(schedule).toBeInViewport({ ratio: 1 })
-    await schedule.getByRole('button', { name: 'History' }).click()
-    await expect(schedule.getByRole('button', { name: 'History' })).toHaveAttribute('aria-pressed', 'true')
-    await schedule.getByRole('button', { name: 'Shows' }).click()
-    await expect(schedule.getByText('The Drift', { exact: true })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(schedule).toBeHidden()
-    await expect(scheduleButton).toBeFocused()
+    await expect(page.getByRole('link', { name: 'ADHD.FM playlist on Spotify' })).toHaveAttribute('href', radioPlaylistUrl)
+    await expect(page.getByRole('button', { name: 'Schedule', exact: true })).toHaveCount(0)
     if (width === 320) {
       await page.getByRole('link', { name: 'Press', exact: true }).click()
       await page.getByRole('link', { name: /What Remains of Free Radio/ }).click()
@@ -399,20 +368,19 @@ test('Spotify degrades to an informational dialog and the Studio remains gated',
   await expect(page.getByRole('heading', { name: 'Broadcast schedule' })).toHaveCount(0)
 })
 
-test('scheduled audio plays across pages and leaves the radio off air when it ends', async ({ page }) => {
-  test.skip(Boolean(process.env.RADIO_TEST_URL), 'This test uses the isolated queue of the local test server.')
-  const dir = '.radio-data/playwright-queue'
-  mkdirSync(dir, { recursive: true })
-  const file = join(dir, `e2e-${randomUUID()}.json`)
-  const now = Date.now()
-  writeFileSync(file, JSON.stringify({
-    startsAt: new Date(now - 250_000).toISOString(),
-    items: [
-      { trackId: 'lignes', showId: 'derive' },
-      { trackId: 'marea', showId: 'derive', audioUrl: '/fixture-tone.wav' },
-    ],
-  }))
+test('recorded article audio still drives the radio meters while navigating', async ({ page }) => {
+  test.skip(Boolean(process.env.RADIO_TEST_URL), 'This test uses the isolated catalogue of the local test server.')
+  await page.goto('/magazine/courants-contraires')
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite')
+  const db = new DatabaseSync('.radio-data/playwright.sqlite')
+  const original = db.prepare("SELECT data FROM tracks WHERE id = 'marea'").get()?.data
+  if (typeof original !== 'string') {
+    db.close()
+    throw new Error('The test catalogue is missing the recorded article track.')
+  }
+  const update = db.prepare("UPDATE tracks SET data = ? WHERE id = 'marea'")
   try {
+    update.run(JSON.stringify({ ...JSON.parse(original), audioUrl: '/fixture-tone.wav' }))
     const sampleRate = 8000
     const tone = Buffer.alloc(44 + 30 * sampleRate)
     tone.write('RIFF', 0)
@@ -442,22 +410,18 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
         },
       })
     })
-    await page.clock.install({ time: now })
-    await page.setViewportSize({ width: 667, height: 375 })
-    await page.goto('/')
-    await expect(page.getByRole('heading', { name: 'Beneath the Surface' })).toBeInViewport({ ratio: 1 })
-    const listen = page.getByRole('button', { name: 'Listen to radio' })
-    await expect(listen).toBeInViewport({ ratio: 1 })
-    expect(await listen.evaluate(button => button.getBoundingClientRect().bottom <= button.closest('.stage-grid')!.getBoundingClientRect().bottom)).toBe(true)
-    await expect(page.getByText('ON AIR', { exact: true })).toBeVisible()
-    await expect(page.locator('.radio-art img')).toHaveJSProperty('complete', true)
+    await page.setViewportSize({ width: 800, height: 600 })
+    await page.reload()
+    const listen = page.getByRole('button', { name: 'Play track', exact: true })
     const player = page.getByRole('region', { name: 'Global player' })
     const mediaResponse = page.waitForResponse('**/fixture-tone.wav')
     await listen.click()
     expect((await mediaResponse).ok()).toBe(true)
     const pageRoot = page.locator('html')
     await expect(pageRoot).toHaveAttribute('data-fixture-audio', 'playing')
-    await expect(player.getByRole('status')).toHaveText('Listening live')
+    await page.getByRole('link', { name: 'ADHD.FM home' }).click()
+    await expect(page.getByRole('heading', { name: 'Radio.' })).toBeVisible()
+    await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
     const meters = page.locator('.radio-meters')
     await expect(meters).toHaveAttribute('data-active', 'true')
     if (await page.evaluate(() => 'captureStream' in HTMLMediaElement.prototype || 'mozCaptureStream' in HTMLMediaElement.prototype)) {
@@ -465,29 +429,15 @@ test('scheduled audio plays across pages and leaves the radio off air when it en
       await expect(meters).toBeVisible()
       await expect.poll(() => meters.evaluate(element => Number.parseFloat(getComputedStyle(element).getPropertyValue('--radio-band-3')))).toBeGreaterThan(0.18)
     }
-    await expect(page.getByRole('button', { name: 'Listen to radio' })).toHaveCount(0)
-    await page.getByRole('link', { name: 'Press', exact: true }).click()
-    await expect(page.getByRole('heading', { name: 'Press.' })).toBeVisible()
-    await expect(player.getByRole('status')).toHaveText('Listening live')
     await player.getByRole('button', { name: 'Mute', exact: true }).click()
     await expect(player.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
     await expect(pageRoot).toHaveAttribute('data-fixture-audio', 'playing')
-    await expect(player.getByRole('button', { name: /^(Play|Pause|Previous track|Next track)$/ })).toHaveCount(0)
-    await expect(player.getByRole('slider', { name: 'Playback position' })).toHaveCount(0)
-    await page.getByRole('link', { name: 'ADHD.FM home' }).click()
-    await expect(page.getByRole('heading', { name: 'Radio.' })).toBeVisible()
     await expect(meters).toBeHidden()
-    await page.clock.fastForward(294_000)
-    await expect(page.getByText('OFF AIR', { exact: true }).first()).toBeVisible()
-    await expect(player.getByRole('status')).toHaveText('Off air')
+    await player.getByRole('button', { name: 'Pause', exact: true }).click()
     await expect(pageRoot).toHaveAttribute('data-fixture-audio', 'pause')
-    await page.getByRole('button', { name: 'Schedule', exact: true }).click()
-    const schedule = page.getByRole('dialog', { name: 'Radio schedule' })
-    await schedule.getByRole('button', { name: 'History' }).click()
-    await expect(schedule.getByText('Beneath the Surface', { exact: true })).toBeVisible()
-    await expect(schedule.getByText(/Vanishing Lines|AC\/DC|Backup relay/)).toHaveCount(0)
   } finally {
-    rmSync(file, { force: true })
+    update.run(original)
+    db.close()
   }
 })
 

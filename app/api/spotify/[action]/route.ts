@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import {
-  checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, recentScope, recentSpotifyEnabled, saveSpotify,
-  sessionCookie, spotifyConfig, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
+  checkSpotify, clearSpotify, finishSpotify, hasSpotifyBrowserScopes, playbackScope, playbackStateScope, recentScope, recentSpotifyEnabled, saveSpotify,
+  sessionCookie, spotifyConfig, spotifyPlayRadio, spotifyPlaySelection, spotifyRecentlyPlayed, SpotifyRequestError, spotifySdkScopes, startSpotify,
 } from '../../../../lib/spotify-session'
 
 export const dynamic = 'force-dynamic'
 const headers = { 'Cache-Control': 'no-store' }
+const playbackDevice = z.string().trim().min(1).max(256)
 const playbackTarget = {
-  deviceId: z.string().trim().min(1).max(256),
+  deviceId: playbackDevice,
   positionMs: z.number().int().min(0).max(86_400_000).optional(),
 }
 const playback = z.union([
@@ -107,11 +108,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params
-  if (action !== 'disconnect' && action !== 'play-recent') return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
+  if (action !== 'disconnect' && action !== 'play-recent' && action !== 'play-radio') return NextResponse.json({ error: 'Unknown route' }, { status: 404, headers })
   const config = spotifyConfig()
   if (!config || request.headers.get('origin') !== config.uri.origin) return NextResponse.json({ error: 'Request denied' }, { status: 403, headers })
   if (action === 'disconnect') return clearSpotify(config, request.nextUrl.searchParams.get('mode') === 'recent' && recentIsEnabledForOrigin(request, config))
-  const parsed = playback.safeParse(await request.json().catch(() => null))
+  const body: unknown = await request.json().catch(() => null)
+  if (action === 'play-radio') {
+    const device = z.strictObject({ deviceId: playbackDevice }).safeParse(body)
+    if (!device.success) return NextResponse.json({ error: 'Invalid radio player.' }, { status: 400, headers })
+    return privateSpotify(request, config, [playbackStateScope, playbackScope, ...spotifySdkScopes], 'Spotify could not start the radio playlist in this tab.', session => spotifyPlayRadio(session, device.data.deviceId))
+  }
+  const parsed = playback.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'Invalid selection or device.' }, { status: 400, headers })
   return privateSpotify(request, config, [recentScope, playbackScope, ...spotifySdkScopes], 'Spotify playback is temporarily unavailable.', async session => {
     const { deviceId, positionMs } = parsed.data

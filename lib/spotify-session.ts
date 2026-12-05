@@ -2,6 +2,7 @@ import 'server-only'
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { NextResponse } from 'next/server'
+import { radioPlaylistUri, resolveRadioPlaylist } from './radio-playlist'
 
 const tokensSchema = z.object({
   access_token: z.string().min(1), refresh_token: z.string().min(1).optional(), expires_in: z.number().positive(),
@@ -13,7 +14,7 @@ const pendingSchema = z.object({ verifier: z.string(), state: z.string(), expire
 type Session = z.infer<typeof sessionSchema>
 export const sessionCookie = 'ho_spotify'
 const pendingCookie = 'ho_spotify_pkce'
-const playbackStateScope = 'user-read-playback-state'
+export const playbackStateScope = 'user-read-playback-state'
 export const recentScope = 'user-read-recently-played'
 export const playbackScope = 'user-modify-playback-state'
 export const spotifySdkScopes = ['streaming', 'user-read-email', 'user-read-private']
@@ -190,7 +191,7 @@ export async function spotifyRecentlyPlayed(session: Session) {
 export async function spotifyPlaySelection(
   session: Session,
   deviceId: string,
-  selection: ({ uris: string[] } | { context_uri: string; offset: { position: number } }) & { position_ms?: number },
+  selection: ({ uris: string[] } | { context_uri: string; offset: { position: number } | { uri: string } }) & { position_ms?: number },
 ) {
   const params = new URLSearchParams({ device_id: deviceId })
   const requestedAt = Date.now()
@@ -217,5 +218,15 @@ export async function spotifyPlaySelection(
     }
     await play(selection.position_ms === undefined ? undefined : selection.position_ms + Date.now() - requestedAt)
   }
+}
+
+export async function spotifyPlayRadio(session: Session, deviceId: string) {
+  const { track, start, positionMs } = resolveRadioPlaylist(Date.now())
+  await spotifyPlaySelection(session, deviceId, {
+    context_uri: radioPlaylistUri,
+    offset: { uri: track.uri },
+    position_ms: positionMs,
+  })
+  return { uri: track.uri, start, serverTime: Date.now() }
 }
 

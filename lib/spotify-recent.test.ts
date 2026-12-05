@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GET, POST } from '../app/api/spotify/[action]/route'
+import { radioPlaylistUri, resolveRadioPlaylist } from './radio-playlist'
 
 vi.mock('server-only', () => ({}))
 
@@ -66,6 +67,50 @@ afterEach(() => {
 })
 
 describe('Mode récent privé', () => {
+  it('shuffles each cycle coherently and keeps the actual length of each track', () => {
+    const playlist = [1_000, 2_000, 3_000].map((durationMs, index) => ({ uri: String(index), title: String(index), durationMs }))
+    const starts = new Set<string>()
+    for (let cycle = 0; cycle < 8; cycle++) {
+      const start = cycle * 6_000
+      let time = start
+      const order = new Set<string>()
+      while (time < start + 6_000) {
+        const slot = resolveRadioPlaylist(time, playlist)
+        const later = resolveRadioPlaylist(time + 300, playlist)
+        expect(later).toMatchObject({ track: slot.track, start: slot.start, positionMs: 300 })
+        expect(slot.end - slot.start).toBe(slot.track.durationMs)
+        order.add(slot.track.uri)
+        if (time === start) starts.add(slot.track.uri)
+        time = slot.end
+      }
+      expect(order.size).toBe(playlist.length)
+    }
+    expect(starts.size).toBeGreaterThan(1)
+  })
+
+  it('starts the same playlist item at the same offset for independent radio listeners', async () => {
+    const session = await connect()
+    const time = Date.now()
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
+    try {
+      const { track: scheduled, start, positionMs } = resolveRadioPlaylist(time)
+      for (const deviceId of ['first-tab', 'second-tab']) {
+        transport.mockResolvedValueOnce(new Response(null, { status: 204 }))
+        const request = new NextRequest(`${origin}/api/spotify/play-radio`, {
+          method: 'POST',
+          headers: { cookie: session, host: new URL(origin).host, origin, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId }),
+        })
+        expect(await (await POST(request, { params: Promise.resolve({ action: 'play-radio' }) })).json()).toEqual({
+          uri: scheduled.uri, start, serverTime: time,
+        })
+        expect(transport).toHaveBeenLastCalledWith(`https://api.spotify.com/v1/me/player/play?device_id=${deviceId}`, expect.objectContaining({
+          body: JSON.stringify({ context_uri: radioPlaylistUri, offset: { uri: scheduled.uri }, position_ms: positionMs }),
+        }))
+      }
+    } finally { clock.mockRestore() }
+  })
+
   it('recovers a missing device by transferring only to the same browser player and retrying', async () => {
     const session = await connect()
     transport.mockClear()

@@ -34,9 +34,11 @@ Déposez un fichier `.json` par journée ou créneau dans `.radio-data/queue/`. 
 
 Partez de [l’exemple de diffusion](examples/diffusion.json) ou d’un export du Studio pour retrouver les identifiants `trackId` et `showId`. Indiquez `startsAt` avec un décalage explicite ou `Z`, puis ordonnez les passages par heure. Un passage commence à la fin du précédent, sauf si son propre `startsAt` fixe une heure ultérieure. Un `audioUrl` HTTPS ou local comme `/audio/morceau.mp3` permet de fournir un enregistrement autorisé. Ajoutez les fichiers audio locaux sous `public/audio/` avant de démarrer le serveur. Les fichiers JSON sont vérifiés en ordre alphabétique et un fichier en conflit avec un fichier déjà chargé est signalé dans Studio.
 
-Le lecteur recharge la file chaque minute et rejoint le passage à son temps courant. Sans source audio disponible, le direct reste silencieux. Pour activer le relais [Highway to Hell](https://www.acdc.com/music/highway-to-hell/) d’AC/DC entre deux passages, placez dix copies MP3 autorisées en ordre d’album sous `public/audio/highway-to-hell/`, nommées `01.mp3` à `10.mp3`, puis réglez `RADIO_FALLBACK_AUDIO_BASE=/audio/highway-to-hell` et redémarrez. Une base HTTPS de votre hébergement audio convient aussi.
+## Radio Spotify
 
-Pour l’écoute Spotify individuelle, indiquez un `spotifyUri` au format `spotify:track:…` dans le catalogue Studio ou dans le passage JSON. **Listen to radio** rejoint le morceau à la position de la grille, puis suit les horaires des passages suivants. Quand la grille utilise le relais AC/DC, Spotify prend le titre correspondant dans l’album. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend à la position courante de la grille.
+**Listen to radio** rejoint la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt). L’horloge du serveur choisit le même morceau et sa position pour tous les auditeurs. L’ordre est mélangé de façon déterministe à chaque cycle. Le lecteur suit les changements de morceau en restant dans l’onglet. Choisir un morceau dans un article bascule le même lecteur en mode à la demande. **Back to radio** reprend au point en cours.
+
+La liste de titres publiée dans `lib/radio-playlist.ts` est commune à tous les auditeurs. Mettez-la à jour lorsque la playlist change, avec les URI et durées en millisecondes des titres disponibles.
 
 ## Flux récent
 

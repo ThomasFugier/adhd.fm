@@ -2,7 +2,7 @@
 
 ## Direct
 
-La programmation linéaire s’appuie sur la file JSON et joue les enregistrements autorisés configurés. Le relais `Highway to Hell` demande ses propres fichiers audio. Sans source disponible, le direct reste silencieux. Le moteur de grille est indépendant du fournisseur. `SPOTIFY_SHARED_RADIO` est à `false` par défaut. La distribution Spotify en direct demande une autorisation explicite et un nouveau transport. La valeur de configuration seule ne peut déclencher une diffusion Spotify. Spotify interdit notamment le webcasting non interactif, l’usage public ou commercial visé par sa politique, la synchronisation avec des contenus visuels et le mixage de pistes. [Spotify Developer Policy](https://developer.spotify.com/policy)
+La page Radio commande la lecture individuelle de la [playlist ADHD.FM](https://open.spotify.com/playlist/0bDLK5QkdnxG7ckq0yrQqt) dans les onglets autorisés. Le site calcule le même titre et la même position à partir de son horloge. La liste de titres publiée doit être actualisée lorsque la playlist change. Spotify interdit notamment le webcasting non interactif, l’usage public ou commercial visé par sa politique, la synchronisation avec des contenus visuels et le mixage de pistes. [Spotify Developer Policy](https://developer.spotify.com/policy)
 
 ## Écoute éditoriale
 
