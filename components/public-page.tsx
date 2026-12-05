@@ -1,7 +1,7 @@
 'use client'
 
 import { MotionLink as Link } from './page-transition'
-import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Pause, Play, Search } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowUpRight, Headphones, Play, Radio, Search } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { stationName, type Article, type Block } from '../lib/content'
 import { broadcastTime, formatDuration } from '../lib/radio'
@@ -20,7 +20,7 @@ export function PublicPage({ section, articles = [], article }: { section: 'radi
 }
 
 function RadioPage() {
-  const { radio, playing, mode, toggle, returnLive, content, now, spotifyAccount } = useStation()
+  const { radio, playing, mode, returnLive, content, now, spotifyAccount } = useStation()
   const [tab, setTab] = useState<'next' | 'last' | 'program'>('next')
   const current = radio?.current?.track.audioUrl ? radio.current : undefined
   const showId = current?.show.id
@@ -56,7 +56,9 @@ function RadioPage() {
           <div className="stage-controls">
             {current && <div className="stage-progress"><progress value={radio?.position ?? 0} max={current.track.duration} aria-label="On-air track progress" /><div className="mono"><time>{formatDuration(radio?.position ?? 0)}</time><time>{formatDuration(current.track.duration)}</time></div></div>}
             <div className="stage-actions">
-              {current && <button type="button" className="solid-button listen-button" aria-label={listeningLive ? 'Pause live radio' : 'Listen live'} onClick={mode === 'RADIO' ? toggle : returnLive}>{listeningLive ? <Pause size={17} fill="currentColor" /> : <Play size={16} fill="currentColor" />}{listeningLive ? 'Pause' : 'Listen live'}</button>}
+              {current && (listeningLive
+                ? <span className="player-live-status"><span className="signal-dot" />Listening live</span>
+                : <button type="button" className="solid-button listen-button" onClick={returnLive}><Radio size={17} />Listen live</button>)}
               {spotifyAccount.recentEnabled && <Link href="/recent" className={current ? 'recent-radio-link' : 'solid-button listen-button'}>{!current && <Headphones size={17} />} Play your Spotify music</Link>}
             </div>
           </div>

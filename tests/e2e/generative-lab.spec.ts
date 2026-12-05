@@ -21,7 +21,7 @@ test('composes, saves and exports a graphic on mobile', async ({ page }) => {
 
   await page.getByLabel('Preset name').fill('Test poster')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('saved')
+  await expect(page.getByRole('main').getByRole('status')).toContainText('saved')
   await page.reload()
   await page.getByRole('button', { name: 'Test poster', exact: true }).click()
   await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('station-42')
