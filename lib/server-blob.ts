@@ -8,9 +8,15 @@ export function blobStorageEnabled() {
 }
 
 export async function readPrivateBlob(path: string) {
-  const result = await get(path, { access: 'private', useCache: false, abortSignal: AbortSignal.timeout(8000) })
+  const result = await get(path, {
+    access: 'private',
+    useCache: false,
+    // Use the uncompressed representation's ETag for conditional writes.
+    headers: { 'Accept-Encoding': 'identity' },
+    abortSignal: AbortSignal.timeout(8000),
+  })
   if (!result) return null
-  if (!result.stream) throw new Error('Blob storage returned an empty response.')
+  if (!result.stream || !result.blob.etag) throw new Error('Blob storage did not return data with a revision.')
   return {
     body: new Uint8Array(await new Response(result.stream).arrayBuffer()),
     revision: result.blob.etag,

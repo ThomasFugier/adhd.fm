@@ -170,6 +170,27 @@ describe('Radio Studio', () => {
     expect(writePrivateBlob).toHaveBeenCalledTimes(1)
   })
 
+  it('retries an import against the latest library while preserving concurrent edits', async () => {
+    const cookie = await connect(`${recentScopes} playlist-read-private`)
+    const imported = { ...track, duration_ms: 183_000 }
+    transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))
+      .mockResolvedValueOnce(Response.json({ items: [{ item: imported }], next: null, total: 1 }))
+    const existing = { id: 'master-playlist', name: 'Master Playlist', tracks: [library.playlists[0].tracks[0]] }
+    const latest = { ...library, live: existing.id, playlists: [...library.playlists, existing] }
+    vi.mocked(readPrivateBlob).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ revision: 'concurrent-etag', body: Buffer.from(JSON.stringify(latest)) })
+    vi.mocked(writePrivateBlob).mockRejectedValueOnce(new BlobWriteConflict()).mockResolvedValueOnce('import-etag')
+
+    const addition = { title: imported.name, artist: imported.artists[0].name, url: `https://open.spotify.com/track/${uri.slice(-22)}`, duration: '3:03.000' }
+    const updated = { ...latest, playlists: [...library.playlists, { ...existing, tracks: [...existing.tracks, addition] }] }
+    const response = await studio('import', cookie, '', { playlist: radioPlaylistId })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ revision: 'import-etag', added: 1, library: updated })
+    expect(writePrivateBlob).toHaveBeenCalledTimes(2)
+    expect(writePrivateBlob).toHaveBeenLastCalledWith('radio/playlists.json', JSON.stringify(updated, null, 2) + '\n', 'concurrent-etag')
+    expect(transport).toHaveBeenCalledTimes(3)
+  })
+
   it('rejects an incomplete Spotify playlist instead of saving a partial import', async () => {
     const cookie = await connect(`${recentScopes} playlist-read-private`)
     transport.mockResolvedValueOnce(Response.json({ account_id: 'owner-account' }))

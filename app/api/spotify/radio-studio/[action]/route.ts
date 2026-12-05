@@ -108,16 +108,22 @@ export async function POST(request: NextRequest, { params }: Route) {
   try {
     const { tracks, skipped } = await readSpotifyPlaylist(session, input.data.playlist)
     if (!tracks.length) return respond(json({ error: 'There are no playable tracks to import.', skipped }, 422))
-    const current = await readRadioCatalog()
-    const merged = mergeMasterPlaylist(current.library, tracks)
-    const parsed = radioLibrary.safeParse(merged.library)
-    if (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data, null, 2)) + 1 > 700_000) {
-      return respond(json({ error: 'This import exceeds the Radio Studio library limits.' }, 422))
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const current = await readRadioCatalog()
+      const merged = mergeMasterPlaylist(current.library, tracks)
+      const parsed = radioLibrary.safeParse(merged.library)
+      if (!parsed.success || Buffer.byteLength(JSON.stringify(parsed.data, null, 2)) + 1 > 700_000) {
+        return respond(json({ error: 'This import exceeds the Radio Studio library limits.' }, 422))
+      }
+      try {
+        const result = merged.added ? await saveRadioCatalog(current.revision, parsed.data) : current
+        return respond(json({ ...result, added: merged.added, skipped, duplicates: tracks.length - merged.added, playlistId: merged.playlistId }))
+      } catch (error) {
+        if (!(error instanceof BlobWriteConflict)) throw error
+      }
     }
-    const result = merged.added ? await saveRadioCatalog(current.revision, parsed.data) : current
-    return respond(json({ ...result, added: merged.added, skipped, duplicates: tracks.length - merged.added, playlistId: merged.playlistId }))
+    return respond(json({ error: 'Could not save the import because the radio library changed. Try again shortly.' }, 409))
   } catch (error) {
-    if (error instanceof BlobWriteConflict) return respond(json({ error: 'The radio library changed. Try importing again.' }, 409))
     if (error instanceof RadioPlaylistError) return respond(json({ error: error.message }, 422))
     if (error instanceof SpotifyRequestError) {
       if (error.status === 401) return respond(json({ error: 'Renew Spotify playlist access and retry.', authorizationRequired: true }, 403))
